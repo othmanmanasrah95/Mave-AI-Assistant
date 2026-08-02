@@ -5,6 +5,7 @@ import com.mave.assistant.conversation.ConversationMessage;
 import com.mave.assistant.conversation.ConversationStore;
 import com.mave.assistant.dto.AssistantRequest;
 import com.mave.assistant.dto.AssistantResponse;
+import com.mave.assistant.exception.InvalidAiResponseException;
 import com.mave.assistant.provider.AiProvider;
 import com.mave.assistant.provider.AiProviderRequest;
 import com.mave.assistant.provider.AiProviderResponse;
@@ -48,11 +49,14 @@ public class DefaultAssistantService implements AssistantService {
 		AiProvider provider = this.providerRouter.selectedProvider();
 		AiProviderResponse providerResponse = provider
 			.generate(new AiProviderRequest(this.properties.getSystemPrompt(), List.copyOf(providerMessages)));
+		if (providerResponse == null || !StringUtils.hasText(providerResponse.content())) {
+			throw new InvalidAiResponseException("The selected AI provider returned an empty response.");
+		}
 
 		this.conversationStore.addMessage(conversationId, userMessage);
-		this.conversationStore.addMessage(conversationId, ConversationMessage.assistant(providerResponse.content()));
+		this.conversationStore.addMessage(conversationId, ConversationMessage.assistant(providerResponse.content().trim()));
 
-		return new AssistantResponse(providerResponse.content(), providerResponse.provider(), providerResponse.model(),
+		return new AssistantResponse(providerResponse.content().trim(), providerResponse.provider(), providerResponse.model(),
 				conversationId, Instant.now());
 	}
 

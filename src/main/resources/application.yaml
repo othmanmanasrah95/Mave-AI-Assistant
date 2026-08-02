@@ -81,6 +81,15 @@ assistant:
       output-format: ${PIPER_OUTPUT_FORMAT:wav}
       default-speed: ${PIPER_DEFAULT_SPEED:1.0}
       allowed-voices: ${PIPER_ALLOWED_VOICES:}
+  voice:
+    enabled: ${VOICE_PIPELINE_ENABLED:true}
+    reject-blank-transcript: true
+    reject-blank-ai-response: true
+    generated-audio:
+      ttl: ${VOICE_AUDIO_TTL:5m}
+      cleanup-interval: ${VOICE_AUDIO_CLEANUP_INTERVAL:1m}
+      max-items: ${VOICE_AUDIO_MAX_ITEMS:100}
+      max-total-bytes: ${VOICE_AUDIO_MAX_TOTAL_BYTES:104857600}
 
 
 # Server settings

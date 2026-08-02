@@ -1,6 +1,7 @@
 package com.mave.assistant.assistant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -10,6 +11,7 @@ import com.mave.assistant.conversation.ConversationMessage;
 import com.mave.assistant.conversation.InMemoryConversationStore;
 import com.mave.assistant.dto.AssistantRequest;
 import com.mave.assistant.dto.AssistantResponse;
+import com.mave.assistant.exception.InvalidAiResponseException;
 import com.mave.assistant.provider.AiProvider;
 import com.mave.assistant.provider.AiProviderRequest;
 import com.mave.assistant.provider.AiProviderResponse;
@@ -90,6 +92,19 @@ class DefaultAssistantServiceTest {
 		assertThat(response.provider()).isEqualTo("ollama");
 		assertThat(response.model()).isEqualTo("qwen3:4b");
 		assertThat(response.response()).isEqualTo("Hi there");
+	}
+
+	@Test
+	void blankProviderResponseIsRejectedBeforeStoringConversationMessages() {
+		when(this.router.selectedProvider()).thenReturn(this.provider);
+		when(this.provider.generate(any(AiProviderRequest.class))).thenReturn(new AiProviderResponse("   ", "ollama",
+				"qwen3:4b"));
+		AssistantService service = service();
+
+		assertThatThrownBy(() -> service.chat(new AssistantRequest("Hello", "conversation-1")))
+			.isInstanceOf(InvalidAiResponseException.class);
+
+		assertThat(this.conversationStore.getRecentMessages("conversation-1", 10)).isEmpty();
 	}
 
 	private AssistantService service() {
