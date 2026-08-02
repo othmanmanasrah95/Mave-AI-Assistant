@@ -955,20 +955,6 @@ Suggested PR title:
 Phase 2A: Add local Whisper speech-to-text transcription
 ```
 
-Suggested PR checklist:
-
-```text
-- [ ] Existing Phase 1 tests pass
-- [ ] New Phase 2A tests pass
-- [ ] Application starts on port 5002
-- [ ] Whisper integration is configurable
-- [ ] English transcription was tested
-- [ ] Arabic transcription was tested
-- [ ] Whisper-offline behavior was tested
-- [ ] No binaries or models were committed
-- [ ] README was updated
-- [ ] No secrets were committed
-```
 
 ## Common errors
 
