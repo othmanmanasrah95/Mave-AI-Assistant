@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="color-scheme" content="light dark">
+	<title>Mave · Push-to-talk</title>
+	<link rel="stylesheet" href="/css/mave.css">
+	<script defer src="/js/mave.js"></script>
+</head>
+<body>
+	<main class="shell" aria-labelledby="app-title">
+		<section class="card" aria-describedby="app-description">
+			<header class="hero">
+				<div>
+					<p class="eyebrow">Local AI voice assistant</p>
+					<h1 id="app-title">Mave</h1>
+					<p id="app-description">Hold the microphone button, speak, then release to send your voice request.</p>
+				</div>
+				<div class="health" aria-live="polite">
+					<span id="health-dot" class="health__dot" aria-hidden="true"></span>
+					<span id="health-label">Checking voice…</span>
+					<button id="retry-health-button" class="link-button" type="button">Retry</button>
+				</div>
+			</header>
+
+			<section class="talk-panel" aria-labelledby="talk-heading">
+				<h2 id="talk-heading" class="sr-only">Push-to-talk controls</h2>
+				<button id="talk-button" class="talk-button" type="button" aria-pressed="false" aria-describedby="talk-help recording-timer">
+					<span class="talk-button__icon" aria-hidden="true">
+						<svg viewBox="0 0 24 24" focusable="false">
+							<path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5-3a1 1 0 1 0-2 0 3 3 0 1 1-6 0 1 1 0 1 0-2 0 5 5 0 0 0 4 4.9V18H8a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2h-3v-2.1A5 5 0 0 0 17 11Z"/>
+						</svg>
+					</span>
+					<span id="talk-button-label">Hold to talk to Mave</span>
+				</button>
+				<p id="talk-help" class="hint">Release to send. Keyboard: focus the button, then hold Space or Enter.</p>
+				<p id="recording-timer" class="timer" aria-live="polite">00:00</p>
+				<p id="status-text" class="status-text" aria-live="polite">Ready when you are.</p>
+				<div class="actions">
+					<button id="cancel-button" class="secondary" type="button" hidden>Cancel request</button>
+				</div>
+			</section>
+
+			<section id="error-panel" class="error-panel" role="alert" hidden></section>
+
+			<section class="conversation" aria-label="Latest exchange">
+				<article class="message">
+					<div class="message__label">You</div>
+					<p id="transcript-text" class="message__body empty">Your recognized transcript will appear here.</p>
+				</article>
+				<article class="message message--mave">
+					<div class="message__label">Mave</div>
+					<p id="response-text" class="message__body empty">Mave’s response will appear here.</p>
+					<p id="metadata-text" class="metadata"></p>
+					<div class="actions">
+						<button id="replay-button" class="secondary" type="button" disabled>Replay response</button>
+						<button id="stop-button" class="secondary" type="button" disabled>Stop audio</button>
+					</div>
+					<audio id="response-audio" preload="none"></audio>
+				</article>
+			</section>
+
+			<form id="text-form" class="text-fallback" aria-labelledby="text-heading">
+				<div>
+					<label id="text-heading" for="text-input">Text fallback</label>
+					<textarea id="text-input" name="message" rows="2" maxlength="10000" placeholder="Type a message to Mave"></textarea>
+				</div>
+				<button id="send-text-button" type="submit">Send</button>
+			</form>
+
+			<footer class="footer-actions">
+				<button id="clear-button" class="link-button danger" type="button">Clear conversation</button>
+				<span id="conversation-status" class="conversation-status">New conversation</span>
+			</footer>
+		</section>
+	</main>
+</body>
+</html>

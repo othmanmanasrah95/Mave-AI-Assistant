@@ -1284,3 +1284,357 @@ Suggested PR checklist:
 - Missing Claude credentials: set `ANTHROPIC_API_KEY` when `ASSISTANT_AI_PROVIDER=anthropic`.
 - Unknown provider: set `ASSISTANT_AI_PROVIDER` to either `ollama` or `anthropic`.
 - Long requests rejected: chat messages are limited to 10,000 characters.
+
+## Phase 3: Tiny push-to-talk web interface
+
+Phase 3 adds a compact browser interface for speaking to Mave without a separate frontend server. The page is served by Spring Boot static resources and is available at:
+
+```text
+http://localhost:5002/
+```
+
+The application port remains `5002`. The browser uses same-origin relative URLs for every API call.
+
+### What the interface does
+
+- Shows voice-pipeline readiness from `GET /api/assistant/voice/health`.
+- Records microphone audio after a user presses the push-to-talk button.
+- Uploads the captured file to `POST /api/assistant/voice` as multipart field `audio`.
+- Reuses the returned `conversationId` for follow-up voice and text requests.
+- Displays the recognized transcript and Mave’s text response using safe text rendering.
+- Retrieves the returned generated-audio URL, plays the WAV response, and provides Replay and Stop buttons.
+- Provides a text fallback through the existing `POST /api/assistant/chat` endpoint.
+- Provides Cancel, Retry Health, and Clear Conversation controls.
+
+### Required services and startup order
+
+For the full voice flow, start the local dependencies first:
+
+1. Start Ollama, or configure Claude with `ASSISTANT_AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`.
+2. Start whisper.cpp on the configured `WHISPER_BASE_URL` (default `http://127.0.0.1:8081`).
+3. Start Piper on the configured `PIPER_BASE_URL` (default `http://127.0.0.1:8082`).
+4. Start Mave:
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+5. Open:
+
+```text
+http://localhost:5002/
+```
+
+### Browser requirements
+
+Voice recording requires:
+
+- a secure browser context (`localhost` is acceptable);
+- `navigator.mediaDevices.getUserMedia`;
+- `MediaRecorder`;
+- at least one Mave-supported recording MIME type.
+
+The UI checks `MediaRecorder.isTypeSupported(...)` at runtime. Preferred upload formats are:
+
+```text
+audio/webm;codecs=opus -> mave-recording.webm
+audio/webm             -> mave-recording.webm
+audio/ogg;codecs=opus  -> mave-recording.ogg
+audio/ogg              -> mave-recording.ogg
+audio/wav              -> mave-recording.wav
+```
+
+The Phase 2A transcription validator accepts `webm`, `ogg`, and `wav` when the file signature and MIME type match. The UI does not upload WebM bytes with a `.wav` filename.
+
+Expected browser behavior:
+
+- Current Chrome and Edge on Windows are expected to use WebM/Opus.
+- Firefox is expected to use WebM or Ogg when supported.
+- Safari support is limited because `MediaRecorder` audio MIME support varies; use the text fallback when recording is unavailable.
+
+Only browsers actually tested during a release should be checked in the pull-request checklist.
+
+### Microphone permission and push-to-talk behavior
+
+Mave requests microphone permission only after the user presses the microphone button. It does not request microphone access on page load.
+
+Pointer behavior:
+
+- press and hold the microphone button to start recording;
+- release to stop and submit;
+- pointer cancellation stops safely without submitting.
+
+Keyboard behavior:
+
+- focus the microphone button;
+- hold Space or Enter to record;
+- release the key to stop and submit;
+- repeated keydown events do not start duplicate recordings.
+
+Recording limits:
+
+- minimum recording duration: 300 ms;
+- maximum recording duration: 60 seconds;
+- the browser stops all microphone tracks after each recording.
+
+### Request flow
+
+Voice request:
+
+```text
+Browser recording
+  -> POST /api/assistant/voice multipart/form-data
+  -> transcript + response + conversationId + audio metadata
+  -> GET /api/assistant/audio/{audioId}
+  -> browser playback
+```
+
+Text fallback:
+
+```text
+Text input
+  -> POST /api/assistant/chat
+  -> response + conversationId
+```
+
+Text fallback does not synthesize speech in Phase 3. Use voice input when audio output is required.
+
+### Conversation behavior
+
+The browser keeps the active `conversationId` in JavaScript state and `sessionStorage`, so a refresh in the same browser session can continue the conversation. Clear Conversation:
+
+- removes the browser-side conversation ID;
+- clears visible transcript and response text;
+- stops playback;
+- revokes temporary browser object URLs;
+- resets the UI.
+
+The backend conversation store remains in application memory until the application restarts or until future backend conversation management is added.
+
+### Generated audio behavior
+
+The UI uses the generated-audio URL returned by `POST /api/assistant/voice`. Audio is short-lived and served by `GET /api/assistant/audio/{audioId}` with `Cache-Control: no-store`.
+
+If the browser blocks autoplay, use Replay response. If generated audio expires, send a new voice request.
+
+### Voice health indicator
+
+The page checks `GET /api/assistant/voice/health` on load and when Retry is pressed. It displays:
+
+- `Voice ready` when the full pipeline is available;
+- `Voice unavailable` with the unavailable stage names when the health response identifies them;
+- `Voice health unavailable` when the health endpoint cannot be reached.
+
+The text fallback can still be useful when the full voice pipeline is unavailable, provided the selected AI provider is reachable.
+
+### Error handling
+
+The UI handles and displays user-safe messages for:
+
+- microphone permission denied;
+- no microphone detected;
+- unsupported microphone recording APIs;
+- insecure context;
+- microphone already in use;
+- empty or too-short recordings;
+- oversized uploads;
+- unsupported audio format;
+- network failures;
+- request cancellation;
+- transcription, AI, and synthesis stage failures;
+- generated-audio expiration;
+- audio playback failures.
+
+Server errors are parsed from the existing JSON error format. The UI uses `textContent` and does not render server or AI content as HTML.
+
+### Privacy behavior
+
+- Microphone access starts only after user interaction.
+- Microphone tracks are stopped after each request.
+- Browser recordings are sent to the local Mave backend.
+- Whisper and Piper run locally when configured as documented.
+- Ollama runs locally; Claude requests are cloud-based when Claude is selected.
+- Audio recordings are not intentionally stored permanently by this UI.
+- Generated audio is short-lived.
+- Conversation history is currently held in application memory.
+- Browser conversation state can reset when the session is cleared.
+
+Do not claim full offline privacy when Claude is selected.
+
+### Security and accessibility
+
+The static interface uses:
+
+- same-origin relative API URLs;
+- no frontend secrets;
+- no external CDNs;
+- no inline event-handler attributes;
+- safe generated-audio URL validation for `/api/assistant/audio/...`;
+- `X-Content-Type-Options: nosniff`;
+- `Referrer-Policy: no-referrer`;
+- `Permissions-Policy: microphone=(self)`;
+- a Content Security Policy allowing same-origin scripts/styles/API calls and same-origin/blob media.
+
+Accessibility behavior:
+
+- semantic HTML;
+- a real push-to-talk `<button>`;
+- visible focus styles;
+- `aria-pressed` while recording;
+- `aria-live` status updates;
+- `role="alert"` for errors;
+- clear labels for Replay, Stop, Retry, Cancel, and Clear;
+- responsive touch targets;
+- reduced-motion support.
+
+### Manual browser test checklist
+
+Run these checks with real local services before marking the PR ready:
+
+1. Ollama or Claude is available.
+2. Whisper is running.
+3. Piper is running.
+4. Mave starts on port `5002`.
+5. The page loads at `http://localhost:5002/`.
+6. Voice-pipeline status is shown.
+7. Microphone permission is requested only after interaction.
+8. Permission approval works.
+9. Permission denial produces a clear error.
+10. Holding the button starts recording.
+11. Releasing the button stops and submits.
+12. Recording timer works.
+13. Audio reaches `POST /api/assistant/voice`.
+14. Transcript appears.
+15. Mave’s response appears.
+16. Generated audio plays.
+17. Replay works.
+18. Stop playback works.
+19. Follow-up request reuses the conversation ID.
+20. Text fallback works.
+21. Text and voice share conversation memory.
+22. Clear Conversation starts a new browser conversation.
+23. Silent audio produces a useful message.
+24. Very short recording is handled.
+25. Maximum recording limit works.
+26. Whisper-offline behavior is understandable.
+27. AI-provider-offline behavior is understandable.
+28. Piper-offline behavior is understandable.
+29. Generated-audio expiration is handled.
+30. Request cancellation works.
+31. Duplicate submissions are prevented.
+32. Microphone tracks stop after recording.
+33. No audio recording is saved permanently.
+34. Keyboard interaction works.
+35. Mobile-width layout works.
+36. Reduced-motion mode works.
+37. Browser console has no unexpected errors.
+38. All Maven tests pass with Java 21.
+
+Record which browsers were actually tested. At minimum, test Chrome or Edge on Windows and one additional available browser when practical.
+
+### Common browser errors
+
+- `Microphone permission was denied`: allow microphone access in browser site settings.
+- `No microphone was detected`: connect or enable a microphone and retry.
+- `Microphone capture requires localhost or HTTPS`: use `http://localhost:5002/` locally or HTTPS outside local development.
+- `This browser does not support microphone recording`: use the text fallback or a browser with `MediaRecorder`.
+- `Unsupported audio MIME type`: the browser selected a format the backend does not accept; try Chrome or Edge.
+- `Browser autoplay was blocked`: press Replay response.
+- `Generated audio is missing or expired`: submit a new request.
+
+### Automated tests
+
+Run:
+
+```powershell
+.\mvnw.cmd test
+.\mvnw.cmd clean verify
+```
+
+The Phase 3 static-resource tests verify:
+
+- `GET /` returns the interface;
+- the HTML content type is correct;
+- `/js/mave.js` is available;
+- `/css/mave.css` is available;
+- private files such as `.env` and `application.yaml` are not served as static resources;
+- API routes are not shadowed by the static page;
+- browser security headers are present.
+
+These tests do not require a real microphone, Whisper, Ollama, Claude, Piper, GPU, or internet access after Maven dependencies are available locally.
+
+### Phase 3 branch workflow
+
+Start:
+
+```powershell
+git switch main
+git pull --ff-only origin main
+git switch -c phase/3-push-to-talk-ui
+```
+
+Verify:
+
+```powershell
+.\mvnw.cmd test
+.\mvnw.cmd clean verify
+git status
+git diff
+```
+
+Commit:
+
+```powershell
+git add .
+git commit -m "Add Phase 3 push-to-talk web interface"
+```
+
+Push:
+
+```powershell
+git push -u origin phase/3-push-to-talk-ui
+```
+
+Suggested PR title:
+
+```text
+Phase 3: Add Mave push-to-talk web interface
+```
+
+Suggested PR checklist:
+
+```text
+- [ ] Phase 1 tests pass
+- [ ] Phase 2A tests pass
+- [ ] Phase 2B tests pass
+- [ ] Phase 2C tests pass
+- [ ] Phase 3 tests pass
+- [ ] Mave runs on port 5002
+- [ ] Interface loads from Spring Boot
+- [ ] Microphone permission is user initiated
+- [ ] Push-to-talk recording works
+- [ ] Recorded format is accepted by the backend
+- [ ] Transcript is displayed
+- [ ] AI response is displayed
+- [ ] Generated audio plays
+- [ ] Replay and Stop controls work
+- [ ] Conversation memory works across voice requests
+- [ ] Text fallback works
+- [ ] Clear conversation works
+- [ ] Permission denial was tested
+- [ ] Dependency-offline states were tested
+- [ ] Keyboard accessibility was tested
+- [ ] Mobile layout was checked
+- [ ] No recordings were committed
+- [ ] No generated audio was committed
+- [ ] No secrets were exposed in JavaScript
+- [ ] README was updated
+```
+
+Do not merge this branch automatically.
+
+### Phase 3 limitations and next recommendation
+
+Phase 3 intentionally does not include wake-word detection, continuous listening, WebSocket streaming, partial transcripts, streaming tokens, barge-in, authentication, user accounts, custom voice training, or a frontend framework.
+
+Recommended next phase: add focused browser automation or lightweight JavaScript unit tests once a frontend test strategy is selected, then consider optional response speech for text fallback if it can reuse the existing speech endpoint cleanly.
