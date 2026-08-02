@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.mave.assistant.assistant.AssistantService;
+import com.mave.assistant.config.AssistantProperties;
 import com.mave.assistant.dto.AssistantResponse;
 import com.mave.assistant.exception.GlobalExceptionHandler;
 import com.mave.assistant.exception.ProviderUnavailableException;
@@ -28,12 +29,14 @@ class AssistantControllerTest {
 
 	private final AiProviderRouter providerRouter = org.mockito.Mockito.mock(AiProviderRouter.class);
 
+	private final AssistantProperties properties = new AssistantProperties();
+
 	@BeforeEach
 	void setUp() {
 		LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
 		validator.afterPropertiesSet();
 		this.mockMvc = MockMvcBuilders
-			.standaloneSetup(new AssistantController(this.assistantService, this.providerRouter))
+			.standaloneSetup(new AssistantController(this.assistantService, this.providerRouter, this.properties))
 			.setControllerAdvice(new GlobalExceptionHandler())
 			.setValidator(validator)
 			.build();

@@ -1,6 +1,11 @@
 HELP.md
 target/
 .env
+/tools/whisper/
+/models/
+/recordings/
+/generated-audio/
+*.bin
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/

@@ -1,6 +1,10 @@
 spring:
   application:
     name: mave-assistant
+  servlet:
+    multipart:
+      max-file-size: ${WHISPER_MAX_FILE_SIZE:25MB}
+      max-request-size: ${WHISPER_MAX_REQUEST_SIZE:26MB}
   ai:
     model:
       chat: ${ASSISTANT_AI_PROVIDER:ollama}
@@ -17,7 +21,7 @@ spring:
         max-tokens: 2048
 
 assistant:
-  name: Mave
+  name: ${ASSISTANT_NAME:Mave}
   system-prompt: >
     You are Mave, a helpful, concise, and reliable personal AI assistant.
     Clearly say when you do not know something.
@@ -27,8 +31,42 @@ assistant:
     request-timeout: 60s
   conversation:
     max-history-messages: 20
+  transcription:
+    provider: whisper-cpp
+    max-file-size: ${WHISPER_MAX_FILE_SIZE:25MB}
+    connect-timeout: ${WHISPER_CONNECT_TIMEOUT:5s}
+    request-timeout: ${WHISPER_REQUEST_TIMEOUT:120s}
+    allowed-extensions:
+      - wav
+      - mp3
+      - m4a
+      - flac
+      - ogg
+      - webm
+    allowed-mime-types:
+      - audio/wav
+      - audio/x-wav
+      - audio/wave
+      - audio/mpeg
+      - audio/mp3
+      - audio/mp4
+      - audio/x-m4a
+      - audio/flac
+      - audio/x-flac
+      - audio/ogg
+      - audio/webm
+      - application/octet-stream
+    allowed-languages:
+      - auto
+      - en
+      - ar
+    whisper:
+      base-url: ${WHISPER_BASE_URL:http://127.0.0.1:8081}
+      transcription-path: ${WHISPER_TRANSCRIPTION_PATH:/inference}
+      health-path: ${WHISPER_HEALTH_PATH:/health}
+      default-language: ${WHISPER_DEFAULT_LANGUAGE:auto}
 
 
 # Server settings
 server:
-  port: 5002
+  port: ${SERVER_PORT:5002}
