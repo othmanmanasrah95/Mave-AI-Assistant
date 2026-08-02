@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -128,6 +129,12 @@ public class GlobalExceptionHandler {
 	public ResponseEntity<ApiErrorResponse> handleGeneratedAudioNotFound(GeneratedAudioNotFoundException ex,
 			HttpServletRequest request) {
 		return error(HttpStatus.NOT_FOUND, "Generated audio not found", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(NoResourceFoundException.class)
+	public ResponseEntity<ApiErrorResponse> handleNoResourceFound(NoResourceFoundException ex,
+			HttpServletRequest request) {
+		return error(HttpStatus.NOT_FOUND, "Resource not found", "Resource was not found.", request);
 	}
 
 	@ExceptionHandler(Exception.class)
