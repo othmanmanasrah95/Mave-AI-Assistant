@@ -589,25 +589,6 @@ Pull request title:
 Phase 2B: Add local Piper text-to-speech
 ```
 
-Pull request checklist:
-
-```text
-- [ ] Existing Phase 1 tests pass
-- [ ] Existing Phase 2A tests pass
-- [ ] New Phase 2B tests pass
-- [ ] Mave runs on port 5002
-- [ ] Piper configuration is externalized
-- [ ] English speech was manually tested
-- [ ] Arabic speech was tested or documented as unavailable
-- [ ] Piper-offline behavior returns HTTP 503
-- [ ] Timeout behavior was tested
-- [ ] WAV response was validated
-- [ ] No Piper binaries were committed
-- [ ] No voice models were committed
-- [ ] No generated speech was committed
-- [ ] README was updated
-- [ ] No secrets were committed
-```
 
 ## Phase 2A: Local speech-to-text transcription
 
@@ -955,20 +936,7 @@ Suggested PR title:
 Phase 2A: Add local Whisper speech-to-text transcription
 ```
 
-Suggested PR checklist:
 
-```text
-- [ ] Existing Phase 1 tests pass
-- [ ] New Phase 2A tests pass
-- [ ] Application starts on port 5002
-- [ ] Whisper integration is configurable
-- [ ] English transcription was tested
-- [ ] Arabic transcription was tested
-- [ ] Whisper-offline behavior was tested
-- [ ] No binaries or models were committed
-- [ ] README was updated
-- [ ] No secrets were committed
-```
 
 ## Common errors
 
