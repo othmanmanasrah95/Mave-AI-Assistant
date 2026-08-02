@@ -5,6 +5,8 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +36,9 @@ public class AssistantProperties {
 
 	@Valid
 	private Transcription transcription = new Transcription();
+
+	@Valid
+	private Speech speech = new Speech();
 
 	public String getName() {
 		return this.name;
@@ -73,6 +78,14 @@ public class AssistantProperties {
 
 	public void setTranscription(Transcription transcription) {
 		this.transcription = transcription;
+	}
+
+	public Speech getSpeech() {
+		return this.speech;
+	}
+
+	public void setSpeech(Speech speech) {
+		this.speech = speech;
 	}
 
 	public static class Ai {
@@ -255,6 +268,180 @@ public class AssistantProperties {
 
 		public void setDefaultLanguage(String defaultLanguage) {
 			this.defaultLanguage = defaultLanguage;
+		}
+
+	}
+
+	public static class Speech {
+
+		@NotBlank
+		private String provider = "piper";
+
+		@Min(1)
+		private int maxTextLength = 5000;
+
+		@NotNull
+		private Duration connectTimeout = Duration.ofSeconds(5);
+
+		@NotNull
+		private Duration requestTimeout = Duration.ofSeconds(60);
+
+		@DecimalMin("0.5")
+		@DecimalMax("2.0")
+		private double minSpeed = 0.5;
+
+		@DecimalMin("0.5")
+		@DecimalMax("2.0")
+		private double maxSpeed = 2.0;
+
+		@Valid
+		private Piper piper = new Piper();
+
+		public String getProvider() {
+			return this.provider;
+		}
+
+		public void setProvider(String provider) {
+			this.provider = provider;
+		}
+
+		public int getMaxTextLength() {
+			return this.maxTextLength;
+		}
+
+		public void setMaxTextLength(int maxTextLength) {
+			this.maxTextLength = maxTextLength;
+		}
+
+		public Duration getConnectTimeout() {
+			return this.connectTimeout;
+		}
+
+		public void setConnectTimeout(Duration connectTimeout) {
+			this.connectTimeout = connectTimeout;
+		}
+
+		public Duration getRequestTimeout() {
+			return this.requestTimeout;
+		}
+
+		public void setRequestTimeout(Duration requestTimeout) {
+			this.requestTimeout = requestTimeout;
+		}
+
+		public double getMinSpeed() {
+			return this.minSpeed;
+		}
+
+		public void setMinSpeed(double minSpeed) {
+			this.minSpeed = minSpeed;
+		}
+
+		public double getMaxSpeed() {
+			return this.maxSpeed;
+		}
+
+		public void setMaxSpeed(double maxSpeed) {
+			this.maxSpeed = maxSpeed;
+		}
+
+		public Piper getPiper() {
+			return this.piper;
+		}
+
+		public void setPiper(Piper piper) {
+			this.piper = piper;
+		}
+
+	}
+
+	public static class Piper {
+
+		@NotBlank
+		private String baseUrl = "http://127.0.0.1:8082";
+
+		@NotBlank
+		private String synthesisPath = "/synthesize";
+
+		@NotBlank
+		private String healthPath = "/info";
+
+		@NotBlank
+		private String voicesPath = "/voices";
+
+		private String defaultVoice = "";
+
+		@NotBlank
+		private String outputFormat = "wav";
+
+		@DecimalMin("0.5")
+		@DecimalMax("2.0")
+		private double defaultSpeed = 1.0;
+
+		private List<String> allowedVoices = new ArrayList<>();
+
+		public String getBaseUrl() {
+			return this.baseUrl;
+		}
+
+		public void setBaseUrl(String baseUrl) {
+			this.baseUrl = baseUrl;
+		}
+
+		public String getSynthesisPath() {
+			return this.synthesisPath;
+		}
+
+		public void setSynthesisPath(String synthesisPath) {
+			this.synthesisPath = synthesisPath;
+		}
+
+		public String getHealthPath() {
+			return this.healthPath;
+		}
+
+		public void setHealthPath(String healthPath) {
+			this.healthPath = healthPath;
+		}
+
+		public String getVoicesPath() {
+			return this.voicesPath;
+		}
+
+		public void setVoicesPath(String voicesPath) {
+			this.voicesPath = voicesPath;
+		}
+
+		public String getDefaultVoice() {
+			return this.defaultVoice;
+		}
+
+		public void setDefaultVoice(String defaultVoice) {
+			this.defaultVoice = defaultVoice;
+		}
+
+		public String getOutputFormat() {
+			return this.outputFormat;
+		}
+
+		public void setOutputFormat(String outputFormat) {
+			this.outputFormat = outputFormat;
+		}
+
+		public double getDefaultSpeed() {
+			return this.defaultSpeed;
+		}
+
+		public void setDefaultSpeed(double defaultSpeed) {
+			this.defaultSpeed = defaultSpeed;
+		}
+
+		public List<String> getAllowedVoices() {
+			return this.allowedVoices;
+		}
+
+		public void setAllowedVoices(List<String> allowedVoices) {
+			this.allowedVoices = allowedVoices;
 		}
 
 	}
