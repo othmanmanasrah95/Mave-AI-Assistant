@@ -1,0 +1,73 @@
+package com.mave.assistant.exception;
+
+import com.mave.assistant.dto.ApiErrorResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.Instant;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+	private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+	@ExceptionHandler(MethodArgumentNotValidException.class)
+	public ResponseEntity<ApiErrorResponse> handleValidation(MethodArgumentNotValidException ex,
+			HttpServletRequest request) {
+		String message = ex.getBindingResult()
+			.getFieldErrors()
+			.stream()
+			.map(this::formatFieldError)
+			.collect(Collectors.joining("; "));
+		return error(HttpStatus.BAD_REQUEST, "Invalid request", message, request);
+	}
+
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	public ResponseEntity<ApiErrorResponse> handleUnreadableBody(HttpMessageNotReadableException ex,
+			HttpServletRequest request) {
+		return error(HttpStatus.BAD_REQUEST, "Invalid request body", "Request body is missing or invalid.", request);
+	}
+
+	@ExceptionHandler(InvalidProviderException.class)
+	public ResponseEntity<ApiErrorResponse> handleInvalidProvider(InvalidProviderException ex,
+			HttpServletRequest request) {
+		return error(HttpStatus.BAD_REQUEST, "Invalid provider", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(ProviderUnavailableException.class)
+	public ResponseEntity<ApiErrorResponse> handleProviderUnavailable(ProviderUnavailableException ex,
+			HttpServletRequest request) {
+		return error(HttpStatus.SERVICE_UNAVAILABLE, "Provider unavailable", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(AiRequestException.class)
+	public ResponseEntity<ApiErrorResponse> handleAiRequest(AiRequestException ex, HttpServletRequest request) {
+		return error(HttpStatus.GATEWAY_TIMEOUT, "AI request failed", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(Exception.class)
+	public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
+		logger.error("Unexpected application error while handling {}", request.getRequestURI(), ex);
+		return error(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error", "An unexpected error occurred.",
+				request);
+	}
+
+	private String formatFieldError(FieldError error) {
+		return error.getField() + ": " + error.getDefaultMessage();
+	}
+
+	private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String error, String message,
+			HttpServletRequest request) {
+		return ResponseEntity.status(status)
+			.body(new ApiErrorResponse(Instant.now(), status.value(), error, message, request.getRequestURI()));
+	}
+
+}
