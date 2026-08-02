@@ -112,6 +112,24 @@ public class GlobalExceptionHandler {
 		return error(HttpStatus.BAD_GATEWAY, "Text-to-speech failed", ex.getMessage(), request);
 	}
 
+	@ExceptionHandler(InvalidAiResponseException.class)
+	public ResponseEntity<ApiErrorResponse> handleInvalidAiResponse(InvalidAiResponseException ex,
+			HttpServletRequest request) {
+		return error(HttpStatus.BAD_GATEWAY, "AI response invalid", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(VoicePipelineException.class)
+	public ResponseEntity<ApiErrorResponse> handleVoicePipeline(VoicePipelineException ex,
+			HttpServletRequest request) {
+		return error(ex.getStatus(), ex.getError(), ex.getMessage(), request, ex.getStage().name());
+	}
+
+	@ExceptionHandler(GeneratedAudioNotFoundException.class)
+	public ResponseEntity<ApiErrorResponse> handleGeneratedAudioNotFound(GeneratedAudioNotFoundException ex,
+			HttpServletRequest request) {
+		return error(HttpStatus.NOT_FOUND, "Generated audio not found", ex.getMessage(), request);
+	}
+
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
 		logger.error("Unexpected application error while handling {}", request.getRequestURI(), ex);
@@ -125,10 +143,15 @@ public class GlobalExceptionHandler {
 
 	private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String error, String message,
 			HttpServletRequest request) {
+		return error(status, error, message, request, null);
+	}
+
+	private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String error, String message,
+			HttpServletRequest request, String stage) {
 		request.removeAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE);
 		return ResponseEntity.status(status)
 			.contentType(MediaType.APPLICATION_JSON)
-			.body(new ApiErrorResponse(Instant.now(), status.value(), error, message, request.getRequestURI()));
+			.body(new ApiErrorResponse(Instant.now(), status.value(), error, message, request.getRequestURI(), stage));
 	}
 
 	private String safeMessage(Exception ex, String fallback) {

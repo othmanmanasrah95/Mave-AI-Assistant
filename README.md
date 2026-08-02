@@ -936,6 +936,345 @@ Suggested PR title:
 Phase 2A: Add local Whisper speech-to-text transcription
 ```
 
+## Phase 2C: Combined voice assistant orchestration
+
+Phase 2C adds one combined voice pipeline for Mave while preserving the standalone Phase 1 chat, Phase 2A transcription, and Phase 2B speech endpoints.
+
+Complete local flow:
+
+```text
+Uploaded audio
+-> Mave Spring Boot API on http://localhost:5002
+-> existing audio validation
+-> existing whisper.cpp transcription service
+-> existing AssistantService conversation chat
+-> selected AI provider: Ollama or Anthropic Claude
+-> existing Piper text-to-speech service
+-> transcript + AI response + short-lived WAV URL
+```
+
+### Prerequisites and required phases
+
+- Phase 1 text chat must be merged.
+- Phase 2A local whisper.cpp transcription must be merged.
+- Phase 2B local Piper text-to-speech must be merged.
+- Mave runs on port `5002`.
+- whisper.cpp must be started manually on the configured port, normally `http://127.0.0.1:8081`.
+- Piper must be started manually on the configured port, normally `http://127.0.0.1:8082`.
+- Ollama must be running when `ASSISTANT_AI_PROVIDER=ollama`.
+- `ANTHROPIC_API_KEY` must be configured when `ASSISTANT_AI_PROVIDER=anthropic`.
+
+Spring Boot does not start Whisper, Piper, Ollama, or Claude automatically.
+
+### Configuration
+
+New optional environment variables:
+
+```env
+VOICE_PIPELINE_ENABLED=true
+VOICE_AUDIO_TTL=5m
+VOICE_AUDIO_CLEANUP_INTERVAL=1m
+VOICE_AUDIO_MAX_ITEMS=100
+VOICE_AUDIO_MAX_TOTAL_BYTES=104857600
+```
+
+Existing variables such as `SERVER_PORT=5002`, `ASSISTANT_NAME=Mave`, `WHISPER_BASE_URL`, `PIPER_BASE_URL`, `ASSISTANT_AI_PROVIDER`, `OLLAMA_MODEL`, and `CLAUDE_MODEL` remain unchanged.
+
+Generated audio is stored only in memory. It is not written permanently, and it is removed on expiration or application shutdown.
+
+### Combined endpoint
+
+```http
+POST /api/assistant/voice
+Content-Type: multipart/form-data
+```
+
+Full local URL:
+
+```text
+http://localhost:5002/api/assistant/voice
+```
+
+Multipart fields:
+
+- `audio`: required file
+- `language`: optional; uses the same transcription validation as Phase 2A, normally `auto`, `en`, or `ar`
+- `conversationId`: optional; reuses the same conversation history as text chat
+- `voice`: optional; accepted only when configured by the existing Piper voice validation
+- `speed`: optional; accepted only within the configured Piper speed range
+
+Successful responses include the assistant name, transcript, requested/detected language when available, AI response, provider/model metadata, conversation ID, generated-audio URL, timings, and timestamp.
+
+The `audio.url` is relative:
+
+```text
+/api/assistant/audio/{audioId}
+```
+
+The WAV bytes are not Base64-embedded in JSON.
+
+### Generated-audio endpoint
+
+```http
+GET /api/assistant/audio/{audioId}
+```
+
+Successful response:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: audio/wav
+Content-Disposition: inline; filename="mave-response.wav"
+Cache-Control: no-store
+X-Mave-Voice: configured-or-server-default
+X-Mave-Audio-Expires-At: <instant>
+```
+
+Audio IDs are opaque UUIDs. The endpoint treats IDs only as lookup keys and does not use them as file paths.
+
+Generated audio may be fetched multiple times until it expires. Expired or unknown IDs return `404` using the normal JSON error schema.
+
+### Pipeline health
+
+```http
+GET /api/assistant/voice/health
+```
+
+The health response reports the three required stages:
+
+- transcription: existing Whisper health check
+- ai: currently selected configured AI provider
+- speech: existing Piper health check
+
+`ready=true` only when the voice pipeline is enabled and all required stages are available. The health endpoint does not run transcription, chat generation, or speech synthesis.
+
+### Windows startup order
+
+Use the Phase 2A and Phase 2B scripts already in this repository:
+
+```text
+1. Start Ollama, if using Ollama.
+2. Start whisper.cpp with scripts\start-whisper.ps1.
+3. Start Piper with scripts\start-piper.ps1.
+4. Start Mave Spring Boot on port 5002.
+5. Check /api/assistant/voice/health.
+6. Submit a voice request.
+7. Retrieve and play the generated WAV.
+```
+
+Start Mave:
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+If your shell still points to Java 8, set `JAVA_HOME` to a Java 21-compatible JDK first.
+
+### curl.exe example
+
+```powershell
+curl.exe -X POST "http://localhost:5002/api/assistant/voice" `
+  -H "Accept: application/json" `
+  -F "audio=@sample.wav" `
+  -F "language=auto"
+```
+
+With a conversation ID:
+
+```powershell
+curl.exe -X POST "http://localhost:5002/api/assistant/voice" `
+  -H "Accept: application/json" `
+  -F "audio=@follow-up.wav" `
+  -F "language=en" `
+  -F "conversationId=existing-conversation-id"
+```
+
+With configured Piper options:
+
+```powershell
+curl.exe -X POST "http://localhost:5002/api/assistant/voice" `
+  -H "Accept: application/json" `
+  -F "audio=@sample.wav" `
+  -F "language=auto" `
+  -F "voice=en_US-lessac-medium" `
+  -F "speed=1.0"
+```
+
+### PowerShell example
+
+```powershell
+$response = Invoke-RestMethod `
+  -Method Post `
+  -Uri "http://localhost:5002/api/assistant/voice" `
+  -Form @{
+      audio = Get-Item ".\first-question.wav"
+      language = "auto"
+  }
+
+$response
+```
+
+Retrieve the generated audio:
+
+```powershell
+Invoke-WebRequest `
+  -Uri "http://localhost:5002$($response.audio.url)" `
+  -OutFile ".\mave-response.wav"
+```
+
+Play the WAV on Windows:
+
+```powershell
+Start-Process ".\mave-response.wav"
+```
+
+Follow up using the same conversation:
+
+```powershell
+$followUp = Invoke-RestMethod `
+  -Method Post `
+  -Uri "http://localhost:5002/api/assistant/voice" `
+  -Form @{
+      audio = Get-Item ".\follow-up.wav"
+      language = "auto"
+      conversationId = $response.conversationId
+  }
+
+$followUp
+```
+
+Text chat and voice chat share the same in-memory conversation store. Use the returned `conversationId` across `/api/assistant/chat` and `/api/assistant/voice` to preserve memory.
+
+### Manual checks
+
+English voice test:
+
+1. Start Ollama or configure Claude.
+2. Start Whisper.
+3. Start Piper with an English voice.
+4. Start Mave.
+5. POST an English WAV to `/api/assistant/voice`.
+6. Confirm the transcript, AI response, provider metadata, conversation ID, and audio URL are returned.
+7. Download and play the generated WAV.
+
+Arabic transcription test:
+
+1. Start Whisper with Arabic-capable model support.
+2. POST Arabic audio with `language=auto` or `language=ar`.
+3. Confirm transcription succeeds.
+4. Test Arabic TTS only when a compatible Arabic Piper voice is installed and configured.
+
+Failure checks:
+
+- Stop Whisper: `/api/assistant/voice/health` should report transcription unavailable and voice requests should fail at stage `TRANSCRIPTION`.
+- Stop Ollama or remove Claude credentials for the selected provider: voice requests should fail at stage `AI`.
+- Stop Piper: voice requests should fail at stage `SYNTHESIS`.
+- Submit silent or blank-recognition audio: voice requests should return `422` and should not call AI or Piper.
+- Use an expired generated-audio URL: response should be `404`.
+
+Timeouts are controlled by the existing Whisper, AI-provider, and Piper timeout settings. Timeout errors are mapped to the failing stage.
+
+### Error-stage mapping
+
+Voice pipeline errors include `stage` when applicable:
+
+- `VALIDATION`: invalid voice request or disabled voice pipeline
+- `TRANSCRIPTION`: Whisper unavailable, timeout, malformed transcription, blank transcript
+- `AI`: selected provider unavailable, timeout, invalid or blank AI response
+- `SYNTHESIS`: Piper unavailable, timeout, unsupported or malformed generated audio
+- `AUDIO_STORAGE`: temporary generated-audio cache unavailable or full
+
+Synthesis failure after text generation is treated as a failed voice request, not as HTTP `200` with missing audio.
+
+### Security and storage limits
+
+- Raw recordings are not permanently stored.
+- Generated WAV bytes are stored only in bounded memory.
+- Default TTL is 5 minutes.
+- Default cleanup interval is 1 minute.
+- Default maximum items is 100.
+- Default maximum total generated-audio memory is 100 MB.
+- Audio IDs are unpredictable UUIDs.
+- `Cache-Control: no-store` is set on generated-audio responses.
+- The API does not accept service URLs, model paths, voice paths, or output paths from requests.
+- No wake word, continuous listening, browser microphone capture, WebSocket streaming, frontend, database persistence, cloud speech service, voice cloning, tool calling, or OS control is implemented in Phase 2C.
+
+### Automated tests
+
+Normal tests mock external services and do not require real Whisper, Ollama, Claude, Piper, a microphone, speakers, GPU, downloaded models, or downloaded voices.
+
+```powershell
+.\mvnw.cmd test
+.\mvnw.cmd clean verify
+```
+
+Clearly distinguish these from real local end-to-end verification. Passing mocked tests does not prove the full local voice pipeline works with running Whisper, AI provider, and Piper services.
+
+### Phase 2C branch workflow
+
+Start:
+
+```powershell
+git switch main
+git pull --ff-only origin main
+git switch -c phase/2c-voice-orchestration
+```
+
+Verify:
+
+```powershell
+.\mvnw.cmd test
+.\mvnw.cmd clean verify
+git status
+git diff
+```
+
+Commit:
+
+```powershell
+git add .
+git commit -m "Add Phase 2C combined voice orchestration"
+```
+
+Push:
+
+```powershell
+git push -u origin phase/2c-voice-orchestration
+```
+
+Suggested PR title:
+
+```text
+Phase 2C: Combine transcription, AI chat, and speech synthesis
+```
+
+Suggested PR checklist:
+
+```text
+- [ ] Phase 1 tests pass
+- [ ] Phase 2A tests pass
+- [ ] Phase 2B tests pass
+- [ ] Phase 2C tests pass
+- [ ] Mave runs on port 5002
+- [ ] Whisper integration remains unchanged
+- [ ] Ollama and Claude selection remain unchanged
+- [ ] Piper integration remains unchanged
+- [ ] Voice endpoint returns transcript and AI response
+- [ ] Generated audio can be retrieved
+- [ ] Generated audio expires automatically
+- [ ] Conversation memory works across text and voice
+- [ ] English end-to-end flow was manually tested
+- [ ] Arabic transcription was manually tested
+- [ ] Arabic TTS status is documented honestly
+- [ ] Whisper-offline behavior was tested
+- [ ] AI-provider-offline behavior was tested
+- [ ] Piper-offline behavior was tested
+- [ ] No audio files were committed
+- [ ] No models or binaries were committed
+- [ ] README was updated
+- [ ] No secrets were committed
+```
+
 
 
 ## Common errors

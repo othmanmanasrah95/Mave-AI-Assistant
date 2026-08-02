@@ -20,7 +20,10 @@ class AssistantPropertiesTest {
 				"assistant.speech.piper.synthesis-path=/synthesize", "assistant.speech.piper.health-path=/info",
 				"assistant.speech.piper.voices-path=/voices",
 				"assistant.speech.piper.default-voice=en_US-lessac-medium",
-				"assistant.speech.piper.allowed-voices[0]=en_US-lessac-medium");
+				"assistant.speech.piper.allowed-voices[0]=en_US-lessac-medium", "assistant.voice.enabled=true",
+				"assistant.voice.generated-audio.ttl=5m", "assistant.voice.generated-audio.cleanup-interval=1m",
+				"assistant.voice.generated-audio.max-items=100",
+				"assistant.voice.generated-audio.max-total-bytes=104857600");
 
 	@Test
 	void propertiesBindCorrectly() {
@@ -39,10 +42,16 @@ class AssistantPropertiesTest {
 			assertThat(properties.getSpeech().getPiper().getHealthPath()).isEqualTo("/info");
 			assertThat(properties.getSpeech().getPiper().getDefaultVoice()).isEqualTo("en_US-lessac-medium");
 			assertThat(properties.getSpeech().getPiper().getAllowedVoices()).containsExactly("en_US-lessac-medium");
+			VoicePipelineProperties voiceProperties = context.getBean(VoicePipelineProperties.class);
+			assertThat(voiceProperties.isEnabled()).isTrue();
+			assertThat(voiceProperties.getGeneratedAudio().getTtl()).hasMinutes(5);
+			assertThat(voiceProperties.getGeneratedAudio().getCleanupInterval()).hasMinutes(1);
+			assertThat(voiceProperties.getGeneratedAudio().getMaxItems()).isEqualTo(100);
+			assertThat(voiceProperties.getGeneratedAudio().getMaxTotalBytes()).isEqualTo(104857600L);
 		});
 	}
 
-	@EnableConfigurationProperties(AssistantProperties.class)
+	@EnableConfigurationProperties({ AssistantProperties.class, VoicePipelineProperties.class })
 	static class PropertiesConfiguration {
 	}
 
