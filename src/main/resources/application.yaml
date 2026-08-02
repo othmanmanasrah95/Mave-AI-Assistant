@@ -65,6 +65,22 @@ assistant:
       transcription-path: ${WHISPER_TRANSCRIPTION_PATH:/inference}
       health-path: ${WHISPER_HEALTH_PATH:/health}
       default-language: ${WHISPER_DEFAULT_LANGUAGE:auto}
+  speech:
+    provider: piper
+    max-text-length: ${PIPER_MAX_TEXT_LENGTH:5000}
+    connect-timeout: ${PIPER_CONNECT_TIMEOUT:5s}
+    request-timeout: ${PIPER_REQUEST_TIMEOUT:60s}
+    min-speed: ${PIPER_MIN_SPEED:0.5}
+    max-speed: ${PIPER_MAX_SPEED:2.0}
+    piper:
+      base-url: ${PIPER_BASE_URL:http://127.0.0.1:8082}
+      synthesis-path: ${PIPER_SYNTHESIS_PATH:/synthesize}
+      health-path: ${PIPER_HEALTH_PATH:/info}
+      voices-path: ${PIPER_VOICES_PATH:/voices}
+      default-voice: ${PIPER_DEFAULT_VOICE:}
+      output-format: ${PIPER_OUTPUT_FORMAT:wav}
+      default-speed: ${PIPER_DEFAULT_SPEED:1.0}
+      allowed-voices: ${PIPER_ALLOWED_VOICES:}
 
 
 # Server settings

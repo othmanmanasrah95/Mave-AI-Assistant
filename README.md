@@ -211,6 +211,404 @@ macOS/Linux:
 ./mvnw test
 ```
 
+## Phase 2B: Local text-to-speech with Piper
+
+Phase 2B adds local text-to-speech generation to Mave. The Spring Boot application still runs on `http://localhost:5002`; Piper runs as a separate local HTTP service, recommended on `http://127.0.0.1:8082`.
+
+Flow:
+
+```text
+Text request
+  -> Mave Spring Boot API on port 5002
+  -> text, voice, and speed validation
+  -> local Piper HTTP server on port 8082
+  -> WAV audio
+  -> audio/wav response from Mave
+```
+
+Phase 2A handles speech-to-text transcription through Whisper. Phase 2B handles the reverse direction only: text in, WAV audio out. It does not add wake-word detection, browser microphone capture, streaming audio, a frontend, or a combined voice-assistant pipeline.
+
+### Verified Piper source and license
+
+Use `OHF-Voice/piper1-gpl` through the official `piper-tts` Python package. Verified upstream details as of 2026-08-03:
+
+- Repository: <https://github.com/OHF-Voice/piper1-gpl>
+- Python package: <https://pypi.org/project/piper-tts/>
+- Current PyPI version observed: `1.5.0`
+- License: `GPL-3.0-or-later`
+- Python requirement: Python `>=3.9`
+- HTTP extra: `piper-tts[http]`
+- HTTP server module: `python -m piper.http_server`
+- Synthesis route: `POST /synthesize`
+- Health/info route used by Mave: `GET /info`
+- Voices route: `GET /voices`
+- Voice repository: <https://huggingface.co/rhasspy/piper-voices>
+- Voice repository license shown by Hugging Face: MIT; review each voice `MODEL_CARD` before commercial redistribution.
+
+This project does not commit Piper binaries, Python packages, voice models, voice metadata, or generated speech.
+
+### Recommended Windows directory layout
+
+```text
+C:\AI\piper\
+  voices\
+    en_US-lessac-medium.onnx
+    en_US-lessac-medium.onnx.json
+    optional-additional-voices
+  output\
+```
+
+### Install Piper on Windows
+
+Create and activate a virtual environment outside the repo:
+
+```powershell
+New-Item -ItemType Directory -Force C:\AI\piper | Out-Null
+python -m venv C:\AI\piper\.venv
+C:\AI\piper\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install "piper-tts[http]==1.5.0"
+```
+
+If your execution policy blocks virtual-environment activation, run the Python executable directly:
+
+```powershell
+C:\AI\piper\.venv\Scripts\python.exe -m pip install "piper-tts[http]==1.5.0"
+```
+
+### Download voices
+
+Piper voices require both files:
+
+- `<voice>.onnx`
+- `<voice>.onnx.json`
+
+English starter voice:
+
+- Voice id: `en_US-lessac-medium`
+- Language: English, United States (`en_US`)
+- Quality: `medium`
+- Model: <https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx>
+- Metadata: <https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json>
+
+Arabic voice availability:
+
+- Voice id: `ar_JO-kareem-medium`
+- Language: Arabic, Jordan (`ar_JO`)
+- Quality: `medium`
+- Model: <https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx>
+- Metadata: <https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx.json>
+
+Arabic TTS is supported by the architecture only when a compatible Arabic Piper voice is installed, configured, loaded, and manually verified. Do not treat Arabic speech as verified until that manual test is completed.
+
+Optional helper for verified voice assets:
+
+```powershell
+.\scripts\download-piper-assets.ps1 -DestinationDirectory "C:\AI\piper\voices" -Voice en_US-lessac-medium
+```
+
+For Arabic assets:
+
+```powershell
+.\scripts\download-piper-assets.ps1 -DestinationDirectory "C:\AI\piper\voices" -Voice ar_JO-kareem-medium
+```
+
+The helper downloads only from the official `rhasspy/piper-voices` Hugging Face repository, refuses to overwrite existing files, and validates the documented MD5 checksums.
+
+### Start Piper
+
+Start the local Piper HTTP server on `127.0.0.1:8082`:
+
+```powershell
+.\scripts\start-piper.ps1 `
+  -PythonCommand "C:\AI\piper\.venv\Scripts\python.exe" `
+  -DataDirectory "C:\AI\piper\voices" `
+  -Voice "en_US-lessac-medium" `
+  -HostAddress "127.0.0.1" `
+  -Port 8082
+```
+
+Equivalent underlying command:
+
+```powershell
+C:\AI\piper\.venv\Scripts\python.exe -m piper.http_server -m en_US-lessac-medium --data-dir C:\AI\piper\voices --host 127.0.0.1 --port 8082
+```
+
+Piper URLs:
+
+- Info/health: `http://127.0.0.1:8082/info`
+- Voices: `http://127.0.0.1:8082/voices`
+- Synthesis: `http://127.0.0.1:8082/synthesize`
+
+Stop Piper with `Ctrl+C` in the PowerShell window running the server.
+
+### Check Piper setup
+
+Read-only setup check:
+
+```powershell
+.\scripts\check-piper-setup.ps1 `
+  -PythonCommand "C:\AI\piper\.venv\Scripts\python.exe" `
+  -DataDirectory "C:\AI\piper\voices" `
+  -Voice "en_US-lessac-medium" `
+  -BaseUrl "http://127.0.0.1:8082" `
+  -Port 8082
+```
+
+Add a temporary synthesis check:
+
+```powershell
+.\scripts\check-piper-setup.ps1 `
+  -PythonCommand "C:\AI\piper\.venv\Scripts\python.exe" `
+  -DataDirectory "C:\AI\piper\voices" `
+  -Voice "en_US-lessac-medium" `
+  -BaseUrl "http://127.0.0.1:8082" `
+  -Port 8082 `
+  -RunSynthesisCheck
+```
+
+The temporary WAV is created in the OS temp directory and deleted by the script.
+
+### TTS configuration
+
+`.env.example` contains safe defaults:
+
+```env
+SERVER_PORT=5002
+ASSISTANT_NAME=Mave
+
+PIPER_BASE_URL=http://127.0.0.1:8082
+PIPER_SYNTHESIS_PATH=/synthesize
+PIPER_HEALTH_PATH=/info
+PIPER_VOICES_PATH=/voices
+PIPER_DEFAULT_VOICE=en_US-lessac-medium
+PIPER_ALLOWED_VOICES=en_US-lessac-medium
+PIPER_OUTPUT_FORMAT=wav
+PIPER_DEFAULT_SPEED=1.0
+PIPER_MIN_SPEED=0.5
+PIPER_MAX_SPEED=2.0
+PIPER_CONNECT_TIMEOUT=5s
+PIPER_REQUEST_TIMEOUT=60s
+PIPER_MAX_TEXT_LENGTH=5000
+```
+
+Voice selection behavior:
+
+- If `voice` is omitted, Mave uses `PIPER_DEFAULT_VOICE` when configured.
+- If `voice` is provided, it must be listed in `PIPER_ALLOWED_VOICES` or equal the default voice.
+- Mave never accepts voice model paths or Piper URLs from API clients.
+- If Piper is started with one voice only, switching voices requires restarting Piper with another `-m` value or configuring Piper with voices available in its data directory.
+
+Speed behavior:
+
+- Mave accepts `speed` from `0.5` to `2.0`.
+- Piper uses `length_scale`, where lower is faster and higher is slower.
+- Mave maps `speed` to `length_scale = 1 / speed`.
+
+### Mave TTS API
+
+Speak:
+
+```http
+POST /api/assistant/speak
+Content-Type: application/json
+Accept: audio/wav
+```
+
+Response:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: audio/wav
+Content-Disposition: inline; filename="mave-speech.wav"
+X-Mave-TTS-Provider: piper
+X-Mave-Voice: en_US-lessac-medium
+X-Mave-Processing-Time-Ms: measured-value
+```
+
+Request:
+
+```json
+{
+  "text": "Hello. I am Mave.",
+  "voice": null,
+  "speed": 1.0
+}
+```
+
+Speech health:
+
+```bash
+curl http://localhost:5002/api/assistant/speech/health
+```
+
+Voices:
+
+```bash
+curl http://localhost:5002/api/assistant/speech/voices
+```
+
+curl:
+
+```bash
+curl -X POST "http://localhost:5002/api/assistant/speak" \
+  -H "Content-Type: application/json" \
+  -H "Accept: audio/wav" \
+  --output mave-response.wav \
+  -d '{
+    "text": "Hello. I am Mave.",
+    "speed": 1.0
+  }'
+```
+
+Windows PowerShell with `curl.exe`:
+
+```powershell
+curl.exe -X POST "http://localhost:5002/api/assistant/speak" `
+  -H "Content-Type: application/json" `
+  -H "Accept: audio/wav" `
+  --output "mave-response.wav" `
+  -d "{`"text`":`"Hello. I am Mave.`",`"speed`":1.0}"
+```
+
+Windows PowerShell with `Invoke-WebRequest`:
+
+```powershell
+$body = @{
+    text = "Hello. I am Mave."
+    speed = 1.0
+} | ConvertTo-Json
+
+Invoke-WebRequest `
+    -Method Post `
+    -Uri "http://localhost:5002/api/assistant/speak" `
+    -ContentType "application/json" `
+    -Headers @{ Accept = "audio/wav" } `
+    -Body $body `
+    -OutFile ".\mave-response.wav"
+```
+
+Play the returned WAV with any local audio player, or double-click `mave-response.wav` in Windows Explorer.
+
+### Validation and error behavior
+
+Mave validates before calling Piper:
+
+- Request body is required.
+- `text` is required.
+- `text` must not be blank after trimming.
+- `text` must not exceed `PIPER_MAX_TEXT_LENGTH`.
+- `voice` must be configured when supplied.
+- `speed` must be finite and between `PIPER_MIN_SPEED` and `PIPER_MAX_SPEED`.
+- Unknown JSON fields are rejected.
+- Returned audio must have a WAV content type and a valid `RIFF`/`WAVE` signature.
+
+Error mappings:
+
+- `400`: invalid request, blank text, oversized text, unsupported voice, invalid speed
+- `503`: Piper is offline or unreachable
+- `504`: Piper request timed out
+- `502`: Piper returned an upstream failure, malformed audio, empty audio, or an unexpected content type
+- `500`: unexpected internal application failure
+
+### Common Piper troubleshooting
+
+- Missing model: confirm `<voice>.onnx` exists in `C:\AI\piper\voices`.
+- Missing metadata: confirm `<voice>.onnx.json` exists next to the model.
+- Port conflict: use `.\scripts\check-piper-setup.ps1` and stop the process using port `8082`, or configure a different `PIPER_BASE_URL`.
+- Timeout: increase `PIPER_REQUEST_TIMEOUT`, reduce text length, or test Piper directly with `/synthesize`.
+- Piper offline: start Piper before calling `/api/assistant/speak`; Mave still starts and chat/transcription remain available while Piper is offline.
+
+### Files that must not be committed
+
+- `.env`
+- `/tools/piper/`
+- `/voices/`
+- `/generated-audio/`
+- `*.onnx`
+- `*.onnx.json`
+- generated WAV files
+- Piper binaries or downloaded Python package artifacts
+
+### Automated verification
+
+```powershell
+.\mvnw.cmd test
+.\mvnw.cmd clean verify
+```
+
+Standard tests use a mocked Piper HTTP server and do not require Piper, voice files, internet access, a microphone, a speaker, Ollama, Claude, Whisper, or a GPU.
+
+Manual verification requires a real local Piper server:
+
+1. Install Piper and download a voice.
+2. Start Piper on `127.0.0.1:8082`.
+3. Verify `http://127.0.0.1:8082/info`.
+4. Verify `http://127.0.0.1:8082/synthesize` returns WAV.
+5. Start Mave on `http://localhost:5002`.
+6. Call `/api/assistant/speech/health`.
+7. Call `/api/assistant/speak` and play the WAV.
+8. Verify blank text, oversized text, unsupported voice, Piper-offline, timeout, and malformed-upstream cases.
+9. Re-run existing chat and transcription checks.
+
+### Phase 2B branch workflow
+
+Start:
+
+```powershell
+git switch main
+git pull --ff-only origin main
+git switch -c phase/2b-local-text-to-speech
+```
+
+Work and verify:
+
+```powershell
+.\mvnw.cmd test
+.\mvnw.cmd clean verify
+git status
+git diff
+```
+
+Commit:
+
+```powershell
+git add .
+git commit -m "Add Phase 2B local Piper text-to-speech"
+```
+
+Push:
+
+```powershell
+git push -u origin phase/2b-local-text-to-speech
+```
+
+Pull request title:
+
+```text
+Phase 2B: Add local Piper text-to-speech
+```
+
+Pull request checklist:
+
+```text
+- [ ] Existing Phase 1 tests pass
+- [ ] Existing Phase 2A tests pass
+- [ ] New Phase 2B tests pass
+- [ ] Mave runs on port 5002
+- [ ] Piper configuration is externalized
+- [ ] English speech was manually tested
+- [ ] Arabic speech was tested or documented as unavailable
+- [ ] Piper-offline behavior returns HTTP 503
+- [ ] Timeout behavior was tested
+- [ ] WAV response was validated
+- [ ] No Piper binaries were committed
+- [ ] No voice models were committed
+- [ ] No generated speech was committed
+- [ ] README was updated
+- [ ] No secrets were committed
+```
+
 ## Phase 2A: Local speech-to-text transcription
 
 Phase 2A adds local audio transcription to Mave without using a paid transcription service.

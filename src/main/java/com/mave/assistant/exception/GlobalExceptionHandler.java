@@ -7,9 +7,11 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -42,6 +44,12 @@ public class GlobalExceptionHandler {
 			MissingServletRequestPartException.class })
 	public ResponseEntity<ApiErrorResponse> handleInvalidAudio(Exception ex, HttpServletRequest request) {
 		return error(HttpStatus.BAD_REQUEST, "Invalid audio request", safeMessage(ex, "Invalid audio upload."),
+				request);
+	}
+
+	@ExceptionHandler({ InvalidSpeechRequestException.class, UnsupportedVoiceException.class })
+	public ResponseEntity<ApiErrorResponse> handleInvalidSpeech(Exception ex, HttpServletRequest request) {
+		return error(HttpStatus.BAD_REQUEST, "Invalid speech request", safeMessage(ex, "Invalid speech request."),
 				request);
 	}
 
@@ -86,6 +94,24 @@ public class GlobalExceptionHandler {
 		return error(HttpStatus.BAD_GATEWAY, "Transcription failed", ex.getMessage(), request);
 	}
 
+	@ExceptionHandler(TextToSpeechServiceUnavailableException.class)
+	public ResponseEntity<ApiErrorResponse> handleTextToSpeechUnavailable(TextToSpeechServiceUnavailableException ex,
+			HttpServletRequest request) {
+		return error(HttpStatus.SERVICE_UNAVAILABLE, "Text-to-speech service unavailable", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(TextToSpeechTimeoutException.class)
+	public ResponseEntity<ApiErrorResponse> handleTextToSpeechTimeout(TextToSpeechTimeoutException ex,
+			HttpServletRequest request) {
+		return error(HttpStatus.GATEWAY_TIMEOUT, "Text-to-speech timed out", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(TextToSpeechFailedException.class)
+	public ResponseEntity<ApiErrorResponse> handleTextToSpeechFailed(TextToSpeechFailedException ex,
+			HttpServletRequest request) {
+		return error(HttpStatus.BAD_GATEWAY, "Text-to-speech failed", ex.getMessage(), request);
+	}
+
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
 		logger.error("Unexpected application error while handling {}", request.getRequestURI(), ex);
@@ -99,7 +125,9 @@ public class GlobalExceptionHandler {
 
 	private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String error, String message,
 			HttpServletRequest request) {
+		request.removeAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE);
 		return ResponseEntity.status(status)
+			.contentType(MediaType.APPLICATION_JSON)
 			.body(new ApiErrorResponse(Instant.now(), status.value(), error, message, request.getRequestURI()));
 	}
 
