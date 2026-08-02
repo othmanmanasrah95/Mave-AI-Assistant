@@ -1,6 +1,7 @@
 package com.mave.assistant.controller;
 
 import com.mave.assistant.assistant.AssistantService;
+import com.mave.assistant.config.AssistantProperties;
 import com.mave.assistant.dto.AssistantHealthResponse;
 import com.mave.assistant.dto.AssistantRequest;
 import com.mave.assistant.dto.AssistantResponse;
@@ -26,9 +27,13 @@ public class AssistantController {
 
 	private final AiProviderRouter providerRouter;
 
-	public AssistantController(AssistantService assistantService, AiProviderRouter providerRouter) {
+	private final AssistantProperties properties;
+
+	public AssistantController(AssistantService assistantService, AiProviderRouter providerRouter,
+			AssistantProperties properties) {
 		this.assistantService = assistantService;
 		this.providerRouter = providerRouter;
+		this.properties = properties;
 	}
 
 	@PostMapping("/chat")
@@ -56,7 +61,7 @@ public class AssistantController {
 			.findFirst()
 			.map(AiProvider::isAvailable)
 			.orElse(false);
-		return new AssistantHealthResponse("UP", "jarvis-assistant", selectedProvider, providerAvailable,
+		return new AssistantHealthResponse("UP", this.properties.getName(), selectedProvider, providerAvailable,
 				Instant.now());
 	}
 
