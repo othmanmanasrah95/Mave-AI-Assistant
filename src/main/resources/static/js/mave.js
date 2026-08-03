@@ -4,19 +4,17 @@
 	const MIN_RECORDING_MS = 300;
 	const MAX_RECORDING_MS = 60_000;
 	const SESSION_KEY = "mave.conversationId";
-	const AUDIO_TYPES = [
-		{ mimeType: "audio/webm;codecs=opus", extension: "webm" },
-		{ mimeType: "audio/webm", extension: "webm" },
-		{ mimeType: "audio/ogg;codecs=opus", extension: "ogg" },
-		{ mimeType: "audio/ogg", extension: "ogg" },
-		{ mimeType: "audio/wav", extension: "wav" }
-	];
+	const WAV_MIME_TYPE = "audio/wav";
+	const WAV_EXTENSION = "wav";
 
 	const state = {
 		phase: "idle",
 		mediaStream: null,
-		mediaRecorder: null,
-		recordedChunks: [],
+		audioContext: null,
+		audioSource: null,
+		audioProcessor: null,
+		recordedSamples: [],
+		recordingSampleRate: null,
 		recordingStartedAt: null,
 		recordingTimerId: null,
 		maxRecordingTimerId: null,
@@ -27,7 +25,6 @@
 		latestAudioObjectUrl: null,
 		latestAudioExpiredAt: null,
 		latestAudioMimeType: null,
-		selectedAudioType: null,
 		voiceHealth: null,
 		isPointerRecording: false,
 		isKeyboardRecording: false,
@@ -63,7 +60,6 @@
 
 	function init() {
 		state.currentAudio = els.audio;
-		state.selectedAudioType = selectAudioType();
 		bindEvents();
 		updateUi("Ready when you are.");
 		if (!supportsRecording()) {
@@ -95,14 +91,8 @@
 	}
 
 	function supportsRecording() {
-		return Boolean(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder && state.selectedAudioType);
-	}
-
-	function selectAudioType() {
-		if (!window.MediaRecorder || typeof MediaRecorder.isTypeSupported !== "function") {
-			return null;
-		}
-		return AUDIO_TYPES.find((type) => MediaRecorder.isTypeSupported(type.mimeType)) || null;
+		return Boolean(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia
+			&& (window.AudioContext || window.webkitAudioContext));
 	}
 
 	async function onPointerDown(event) {
@@ -205,17 +195,8 @@
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 			state.mediaStream = stream;
-			state.recordedChunks = [];
-			const recorder = new MediaRecorder(stream, { mimeType: state.selectedAudioType.mimeType });
-			state.mediaRecorder = recorder;
-			recorder.addEventListener("dataavailable", (event) => {
-				if (event.data && event.data.size > 0) {
-					state.recordedChunks.push(event.data);
-				}
-			});
-			recorder.addEventListener("stop", onRecorderStop, { once: true });
+			startWavCapture(stream);
 			state.recordingStartedAt = Date.now();
-			recorder.start();
 			setPhase("recording", "Listening... release to send.");
 			startRecordingTimer();
 			state.maxRecordingTimerId = window.setTimeout(() => {
@@ -240,55 +221,60 @@
 	}
 
 	function stopRecordingAndSubmit() {
-		if (state.phase !== "recording" || !state.mediaRecorder) {
+		if (state.phase !== "recording" || !state.audioProcessor) {
 			return;
 		}
-		if (state.mediaRecorder.state === "inactive") {
-			return;
-		}
-		state.mediaRecorder.submitAfterStop = true;
-		state.mediaRecorder.stop();
 		stopRecordingTimer();
 		setPhase("uploading", "Sending audio...");
+		finishRecordingAndSubmit();
 	}
 
 	function stopRecordingWithoutSubmit(message) {
-		if (state.mediaRecorder && state.phase === "recording") {
-			state.mediaRecorder.submitAfterStop = false;
-			if (state.mediaRecorder.state !== "inactive") {
-				state.mediaRecorder.stop();
-			}
-		}
 		stopRecordingTimer();
 		state.pendingStopAction = null;
 		cleanupMediaStream();
 		setPhase("idle", message);
 	}
 
-	function onRecorderStop(event) {
-		const recorder = event.currentTarget;
-		const shouldSubmit = recorder.submitAfterStop;
+	function startWavCapture(stream) {
+		const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+		const audioContext = new AudioContextConstructor();
+		const source = audioContext.createMediaStreamSource(stream);
+		const processor = audioContext.createScriptProcessor(4096, 1, 1);
+		state.audioContext = audioContext;
+		state.audioSource = source;
+		state.audioProcessor = processor;
+		state.recordedSamples = [];
+		state.recordingSampleRate = audioContext.sampleRate;
+		processor.onaudioprocess = (event) => {
+			if (state.phase !== "recording") {
+				return;
+			}
+			const input = event.inputBuffer.getChannelData(0);
+			state.recordedSamples.push(new Float32Array(input));
+		};
+		source.connect(processor);
+		processor.connect(audioContext.destination);
+	}
+
+	function finishRecordingAndSubmit() {
 		const durationMs = state.recordingStartedAt ? Date.now() - state.recordingStartedAt : 0;
+		const samples = state.recordedSamples.slice();
+		const sampleRate = state.recordingSampleRate;
 		cleanupMediaStream();
 		stopRecordingTimer();
-		if (!shouldSubmit) {
-			state.recordedChunks = [];
-			return;
-		}
 		if (durationMs < MIN_RECORDING_MS) {
-			state.recordedChunks = [];
 			setPhase("idle", "Hold a little longer before releasing.");
 			showError("Recording was too short. Hold the button for at least 300 ms.");
 			return;
 		}
-		const blob = new Blob(state.recordedChunks, { type: state.selectedAudioType.mimeType });
-		state.recordedChunks = [];
-		if (!blob.size) {
+		if (!samples.length || !sampleRate) {
 			setPhase("idle", "No audio was captured.");
 			showError("No audio was captured. Check your microphone and try again.");
 			return;
 		}
-		submitVoice(blob, state.selectedAudioType.extension);
+		const blob = encodeWav(samples, sampleRate);
+		submitVoice(blob, WAV_EXTENSION);
 	}
 
 	async function submitVoice(audioBlob, extension) {
@@ -641,8 +627,24 @@
 		if (state.mediaStream) {
 			state.mediaStream.getTracks().forEach((track) => track.stop());
 		}
+		if (state.audioProcessor) {
+			state.audioProcessor.disconnect();
+			state.audioProcessor.onaudioprocess = null;
+		}
+		if (state.audioSource) {
+			state.audioSource.disconnect();
+		}
+		if (state.audioContext && state.audioContext.state !== "closed") {
+			state.audioContext.close().catch(() => {
+				// Closing the audio context is best-effort cleanup.
+			});
+		}
 		state.mediaStream = null;
-		state.mediaRecorder = null;
+		state.audioContext = null;
+		state.audioSource = null;
+		state.audioProcessor = null;
+		state.recordedSamples = [];
+		state.recordingSampleRate = null;
 		state.recordingStartedAt = null;
 		state.isPointerRecording = false;
 		state.isKeyboardRecording = false;
@@ -783,6 +785,51 @@
 		if (body.timings && Number.isFinite(body.timings.totalMs)) pieces.push(`Total: ${body.timings.totalMs} ms`);
 		if (state.latestAudioExpiredAt) pieces.push(`Audio expires: ${new Date(state.latestAudioExpiredAt).toLocaleTimeString()}`);
 		return pieces.join(" | ");
+	}
+
+	function encodeWav(sampleChunks, sampleRate) {
+		const samples = flattenSamples(sampleChunks);
+		const bytesPerSample = 2;
+		const dataSize = samples.length * bytesPerSample;
+		const buffer = new ArrayBuffer(44 + dataSize);
+		const view = new DataView(buffer);
+		writeAscii(view, 0, "RIFF");
+		view.setUint32(4, 36 + dataSize, true);
+		writeAscii(view, 8, "WAVE");
+		writeAscii(view, 12, "fmt ");
+		view.setUint32(16, 16, true);
+		view.setUint16(20, 1, true);
+		view.setUint16(22, 1, true);
+		view.setUint32(24, sampleRate, true);
+		view.setUint32(28, sampleRate * bytesPerSample, true);
+		view.setUint16(32, bytesPerSample, true);
+		view.setUint16(34, 16, true);
+		writeAscii(view, 36, "data");
+		view.setUint32(40, dataSize, true);
+		let offset = 44;
+		for (const sample of samples) {
+			const clamped = Math.max(-1, Math.min(1, sample));
+			view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF, true);
+			offset += bytesPerSample;
+		}
+		return new Blob([view], { type: WAV_MIME_TYPE });
+	}
+
+	function flattenSamples(sampleChunks) {
+		const length = sampleChunks.reduce((total, chunk) => total + chunk.length, 0);
+		const samples = new Float32Array(length);
+		let offset = 0;
+		for (const chunk of sampleChunks) {
+			samples.set(chunk, offset);
+			offset += chunk.length;
+		}
+		return samples;
+	}
+
+	function writeAscii(view, offset, value) {
+		for (let index = 0; index < value.length; index++) {
+			view.setUint8(offset + index, value.charCodeAt(index));
+		}
 	}
 
 	function readConversationId() {
