@@ -131,6 +131,12 @@ public class GlobalExceptionHandler {
 		return error(HttpStatus.NOT_FOUND, "Generated audio not found", ex.getMessage(), request);
 	}
 
+	@ExceptionHandler(com.mave.assistant.tool.ToolException.class)
+	public ResponseEntity<ApiErrorResponse> handleTool(com.mave.assistant.tool.ToolException ex,
+			HttpServletRequest request) {
+		return error(ex.getStatus(), ex.getError(), ex.getMessage(), request);
+	}
+
 	@ExceptionHandler(NoResourceFoundException.class)
 	public ResponseEntity<ApiErrorResponse> handleNoResourceFound(NoResourceFoundException ex,
 			HttpServletRequest request) {

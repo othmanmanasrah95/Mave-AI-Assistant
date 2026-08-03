@@ -103,7 +103,7 @@ public class DefaultVoiceAssistantService implements VoiceAssistantService {
 
 		return new VoiceAssistantResult(transcript, transcription.detectedLanguage(), transcription.requestedLanguage(),
 				response, assistantResponse.provider(), assistantResponse.model(), assistantResponse.conversationId(),
-				generatedAudio, transcriptionMs, aiMs, synthesisMs, totalMs);
+				generatedAudio, transcriptionMs, aiMs, synthesisMs, totalMs, assistantResponse.pendingAction());
 	}
 
 	public static String normalizeSpeechText(String text) {

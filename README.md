@@ -1638,3 +1638,237 @@ Do not merge this branch automatically.
 Phase 3 intentionally does not include wake-word detection, continuous listening, WebSocket streaming, partial transcripts, streaming tokens, barge-in, authentication, user accounts, custom voice training, or a frontend framework.
 
 Recommended next phase: add focused browser automation or lightweight JavaScript unit tests once a frontend test strategy is selected, then consider optional response speech for text fallback if it can reuse the existing speech endpoint cleanly.
+
+## Phase 4: Safe assistant tools
+
+Phase 4 adds a deny-by-default tool-calling layer for Mave. The tool system is deliberately small: read-only tools may run automatically, while any computer action creates a short-lived pending action that must be explicitly confirmed in the browser UI before execution.
+
+Mave cannot execute arbitrary commands. It cannot run PowerShell, `cmd.exe`, shell snippets, AI-generated executables, AI-generated arguments, arbitrary file paths, browser automation, package managers, service management, registry edits, deletion, clipboard access, screenshots, webcam access, email, calendar changes, purchases, or financial actions.
+
+### Safe tool architecture
+
+The backend separates:
+
+- `AssistantToolDefinition`: trusted metadata, risk classification, and confirmation policy.
+- `AssistantToolRegistry`: central registration and safe metadata listing.
+- read-only Java tools: execute immediately after typed input validation.
+- `ConfirmableAssistantAction`: creates pending actions instead of executing side effects.
+- `PendingActionStore`: bounded, thread-safe, in-memory confirmation state.
+- `ToolAuditStore`: bounded, in-memory audit events for diagnostics and tests.
+- `ApprovedApplicationLauncher`: production `ProcessBuilder(List<String>)` launcher using only trusted configuration.
+
+Spring AI integration uses Spring AI 2.0.0 `ToolCallingChatOptions`, `ToolCallback`, and `ToolCallingManager`. Public tool IDs use names such as `datetime.current`; Spring AI function names use provider-safe names such as `datetime_current`.
+
+### Registered tools
+
+| Tool ID | Function name | Risk | Confirmation |
+| --- | --- | --- | --- |
+| `datetime.current` | `datetime_current` | `READ_ONLY` | No |
+| `system.summary` | `system_summary` | `READ_ONLY` | No |
+| `mave.status` | `mave_status` | `READ_ONLY` | No |
+| `applications.list-approved` | `applications_list_approved` | `READ_ONLY` | No |
+| `applications.request-open` | `applications_request_open` | `LOW_RISK_ACTION` | Yes |
+
+Read-only tools return bounded JSON results. The system-summary tool excludes usernames, home directories, environment variables, IP/MAC addresses, process lists, command-line arguments, tokens, API keys, hostnames, full filesystem paths, installed software lists, and browser history.
+
+### Approved application actions
+
+Initial allowlist:
+
+- `calculator` → Calculator
+- `notepad` → Notepad
+
+Only configured application IDs are accepted. API clients and AI models cannot supply executable paths, command strings, shell arguments, working directories, environment variables, URLs, or file paths. Commands are never exposed through public API responses.
+
+Application launching uses:
+
+```java
+new ProcessBuilder(configuredCommandList).start();
+```
+
+It never invokes `cmd.exe`, PowerShell, or a shell wrapper.
+
+### Confirmation flow
+
+When the model calls `applications.request-open`, the backend creates one pending action for the response and returns metadata:
+
+```json
+{
+  "pendingAction": {
+    "id": "secure-random-id",
+    "toolId": "applications.request-open",
+    "title": "Open Calculator",
+    "summary": "Open Calculator on this computer.",
+    "expiresAt": "2026-08-03T15:02:00Z",
+    "status": "PENDING"
+  }
+}
+```
+
+The browser renders a confirmation card with Confirm and Cancel buttons. Buttons are disabled after one choice. The action is not executed until `POST /api/assistant/actions/{actionId}/confirm` succeeds. Rejection uses `POST /api/assistant/actions/{actionId}/reject`.
+
+Pending actions expire after the configured TTL and are not persisted across application restarts. Expired pending actions return `410 Gone`. Unknown pending actions return `404`.
+
+### Endpoints
+
+```http
+GET /api/assistant/tools
+GET /api/assistant/tools/health
+GET /api/assistant/actions/{actionId}
+POST /api/assistant/actions/{actionId}/confirm
+POST /api/assistant/actions/{actionId}/reject
+```
+
+Tool metadata and health endpoints do not expose executable commands or raw configuration.
+
+### Text and voice behavior
+
+Text chat and the combined voice endpoint both support tool calls. Existing clients remain compatible because `pendingAction` is optional.
+
+For read-only tool requests, Mave sends tool results back to the selected AI provider and returns the final model answer. For action requests, Mave returns a confirmation message and structured pending-action metadata. Voice responses synthesize the confirmation message using the existing Piper path.
+
+Confirmation result speech is not automatically generated in this phase; the browser displays the real execution result returned by the backend.
+
+### Configuration
+
+Environment variables:
+
+```env
+MAVE_TOOLS_ENABLED=true
+MAVE_SYSTEM_SUMMARY_TOOL_ENABLED=true
+MAVE_APPLICATION_TOOLS_ENABLED=true
+MAVE_DEFAULT_TIME_ZONE=Asia/Amman
+MAVE_PENDING_ACTION_TTL=2m
+MAVE_PENDING_ACTION_CLEANUP_INTERVAL=30s
+MAVE_MAX_PENDING_ACTIONS=50
+MAVE_TOOL_AUDIT_MAX_EVENTS=500
+MAVE_MAX_TOOL_RESULT_CHARACTERS=10000
+MAVE_MAX_READ_ONLY_TOOL_CALLS_PER_REQUEST=3
+MAVE_MAX_ACTION_PROPOSALS_PER_REQUEST=1
+```
+
+Disable all tools:
+
+```env
+MAVE_TOOLS_ENABLED=false
+```
+
+Disable application actions only:
+
+```env
+MAVE_APPLICATION_TOOLS_ENABLED=false
+```
+
+Approved applications are configured under `assistant.tools.applications.allowed` in `application.yaml`. Do not commit machine-specific private executable paths.
+
+### Ollama and Claude compatibility
+
+Tool calling depends on the selected provider/model supporting function/tool calls. Normal chat remains available when tool calling is unsupported or unreliable. The application does not parse natural-language model output into commands as a fallback.
+
+Manual test status should be documented per PR:
+
+- Ollama model name and version tested.
+- Successful and unreliable tool patterns.
+- Claude status, only when a real API key was used.
+
+### Automated tests
+
+Run:
+
+```powershell
+.\mvnw.cmd test
+.\mvnw.cmd clean verify
+```
+
+Phase 4 tests cover safe tool metadata, date/time validation, approved application metadata safety, pending-action expiration and concurrency, confirmation/rejection endpoints, and compatibility with existing chat/voice tests. Automated tests do not launch real Windows applications.
+
+### Manual checklist
+
+- [ ] UI loads at `http://localhost:5002/`
+- [ ] Normal text chat still works
+- [ ] Push-to-talk still works
+- [ ] “What time is it?” uses `datetime.current`
+- [ ] “What system are you running on?” uses `system.summary`
+- [ ] “What Mave services are running?” uses `mave.status`
+- [ ] “Which applications can you open?” lists only approved applications
+- [ ] “Open Calculator” creates a confirmation card
+- [ ] Calculator does not open before confirmation
+- [ ] Confirm opens Calculator once
+- [ ] Cancel prevents execution
+- [ ] Double-click Confirm does not launch twice
+- [ ] Expired confirmations cannot execute
+- [ ] Voice requests can create confirmation cards
+- [ ] Normal conversation continues afterward
+- [ ] Tools-disabled mode keeps chat working
+
+### Phase 4 branch workflow
+
+Start:
+
+```powershell
+git switch main
+git pull --ff-only origin main
+git switch -c phase/4-safe-assistant-tools
+```
+
+Verify:
+
+```powershell
+.\mvnw.cmd test
+.\mvnw.cmd clean verify
+git status
+git diff
+```
+
+Commit:
+
+```powershell
+git add .
+git commit -m "Add Phase 4 safe assistant tools"
+```
+
+Push:
+
+```powershell
+git push -u origin phase/4-safe-assistant-tools
+```
+
+Suggested PR title:
+
+```text
+Phase 4: Add safe assistant tools and confirmation flow
+```
+
+Suggested PR checklist:
+
+```text
+- [ ] All previous phase tests pass
+- [ ] Phase 4 tests pass
+- [ ] Mave runs on port 5002
+- [ ] Date-time tool works
+- [ ] Safe system-summary tool works
+- [ ] Mave-status tool works
+- [ ] Approved-app list works
+- [ ] Application launch requires confirmation
+- [ ] Application does not open before confirmation
+- [ ] Confirm launches an approved app once
+- [ ] Reject prevents execution
+- [ ] Expired actions cannot execute
+- [ ] Duplicate confirmation cannot execute twice
+- [ ] Unknown app IDs are rejected
+- [ ] No arbitrary commands are accepted
+- [ ] No executable paths are exposed
+- [ ] Text tool flow was manually tested
+- [ ] Voice tool flow was manually tested
+- [ ] Browser confirmation UI was manually tested
+- [ ] Ollama tool calling was manually tested
+- [ ] Claude testing status is documented
+- [ ] No secrets or machine-private paths were committed
+- [ ] README was updated
+```
+
+Do not merge this branch automatically.
+
+### Known limitations
+
+Tool history is in memory only. Pending actions are lost on restart. Only one pending action is created per assistant response. The browser does not accept voice phrases as confirmation; confirmation must be an explicit button action. Provider/model tool-call reliability must be verified manually for the configured Ollama model and optional Claude key.

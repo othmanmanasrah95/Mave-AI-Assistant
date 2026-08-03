@@ -96,7 +96,7 @@ public class VoiceAssistantController {
 						audio.contentType(), audio.expiresAt()),
 				new VoiceTimingsResponse(result.transcriptionTimeMs(), result.aiTimeMs(), result.synthesisTimeMs(),
 						result.totalTimeMs()),
-				Instant.now());
+				Instant.now(), result.pendingAction());
 	}
 
 	private TranscriptionHealthResult safeTranscriptionHealth() {
