@@ -4,7 +4,7 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 	<meta name="color-scheme" content="light dark">
-	<title>Mave · Push-to-talk</title>
+	<title>Mave - Push-to-talk</title>
 	<link rel="stylesheet" href="/css/mave.css">
 	<script defer src="/js/mave.js"></script>
 </head>
@@ -15,11 +15,11 @@
 				<div>
 					<p class="eyebrow">Local AI voice assistant</p>
 					<h1 id="app-title">Mave</h1>
-					<p id="app-description">Hold the microphone button, speak, then release to send your voice request.</p>
+					<p id="app-description">Press, speak, release. Mave handles the local voice pipeline.</p>
 				</div>
 				<div class="health" aria-live="polite">
 					<span id="health-dot" class="health__dot" aria-hidden="true"></span>
-					<span id="health-label">Checking voice…</span>
+					<span id="health-label">Checking voice...</span>
 					<button id="retry-health-button" class="link-button" type="button">Retry</button>
 				</div>
 			</header>
@@ -34,7 +34,7 @@
 					</span>
 					<span id="talk-button-label">Hold to talk to Mave</span>
 				</button>
-				<p id="talk-help" class="hint">Release to send. Keyboard: focus the button, then hold Space or Enter.</p>
+				<p id="talk-help" class="hint">Hold to record. Release to send. Keyboard: focus the button, then hold Space or Enter.</p>
 				<p id="recording-timer" class="timer" aria-live="polite">00:00</p>
 				<p id="status-text" class="status-text" aria-live="polite">Ready when you are.</p>
 				<div class="actions">
@@ -51,7 +51,7 @@
 				</article>
 				<article class="message message--mave">
 					<div class="message__label">Mave</div>
-					<p id="response-text" class="message__body empty">Mave’s response will appear here.</p>
+					<p id="response-text" class="message__body empty">Mave's response will appear here.</p>
 					<p id="metadata-text" class="metadata"></p>
 					<div class="actions">
 						<button id="replay-button" class="secondary" type="button" disabled>Replay response</button>

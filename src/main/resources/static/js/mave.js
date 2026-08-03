@@ -30,7 +30,9 @@
 		selectedAudioType: null,
 		voiceHealth: null,
 		isPointerRecording: false,
-		isKeyboardRecording: false
+		isKeyboardRecording: false,
+		activePointerId: null,
+		pendingStopAction: null
 	};
 
 	const els = {
@@ -75,7 +77,8 @@
 		els.talkButton.addEventListener("pointerdown", onPointerDown);
 		els.talkButton.addEventListener("pointerup", onPointerUp);
 		els.talkButton.addEventListener("pointercancel", onPointerCancel);
-		els.talkButton.addEventListener("lostpointercapture", onPointerCancel);
+		document.addEventListener("pointerup", onPointerUp);
+		document.addEventListener("pointercancel", onPointerCancel);
 		els.talkButton.addEventListener("contextmenu", (event) => event.preventDefault());
 		els.talkButton.addEventListener("keydown", onTalkKeyDown);
 		els.talkButton.addEventListener("keyup", onTalkKeyUp);
@@ -110,6 +113,8 @@
 			return;
 		}
 		state.isPointerRecording = true;
+		state.activePointerId = event.pointerId;
+		state.pendingStopAction = null;
 		try {
 			els.talkButton.setPointerCapture(event.pointerId);
 		}
@@ -120,19 +125,37 @@
 	}
 
 	function onPointerUp(event) {
+		if (state.activePointerId !== null && event.pointerId !== state.activePointerId) {
+			return;
+		}
 		if (!state.isPointerRecording) {
 			return;
 		}
 		event.preventDefault();
 		state.isPointerRecording = false;
+		state.activePointerId = null;
+		if (state.phase === "requesting_permission") {
+			state.pendingStopAction = "submit";
+			setPhase("requesting_permission", "Microphone is opening. Your release was captured.");
+			return;
+		}
 		stopRecordingAndSubmit();
 	}
 
-	function onPointerCancel() {
+	function onPointerCancel(event) {
+		if (event && state.activePointerId !== null && event.pointerId !== state.activePointerId) {
+			return;
+		}
 		if (!state.isPointerRecording) {
 			return;
 		}
 		state.isPointerRecording = false;
+		state.activePointerId = null;
+		if (state.phase === "requesting_permission") {
+			state.pendingStopAction = "cancel";
+			setPhase("requesting_permission", "Microphone request cancelled.");
+			return;
+		}
 		stopRecordingWithoutSubmit("Recording cancelled.");
 	}
 
@@ -145,6 +168,7 @@
 			return;
 		}
 		state.isKeyboardRecording = true;
+		state.pendingStopAction = null;
 		await startRecording();
 	}
 
@@ -157,6 +181,11 @@
 			return;
 		}
 		state.isKeyboardRecording = false;
+		if (state.phase === "requesting_permission") {
+			state.pendingStopAction = "submit";
+			setPhase("requesting_permission", "Microphone is opening. Your release was captured.");
+			return;
+		}
 		stopRecordingAndSubmit();
 	}
 
@@ -170,6 +199,7 @@
 		}
 		clearError();
 		stopPlayback();
+		state.pendingStopAction = null;
 		setPhase("requesting_permission", "Microphone permission required.");
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -185,14 +215,23 @@
 			recorder.addEventListener("stop", onRecorderStop, { once: true });
 			state.recordingStartedAt = Date.now();
 			recorder.start();
-			setPhase("recording", "Listening… release to send.");
+			setPhase("recording", "Listening... release to send.");
 			startRecordingTimer();
 			state.maxRecordingTimerId = window.setTimeout(() => {
 				showError("Maximum recording length reached. Sending the recording now.");
 				stopRecordingAndSubmit();
 			}, MAX_RECORDING_MS);
+			if (state.pendingStopAction === "cancel") {
+				state.pendingStopAction = null;
+				stopRecordingWithoutSubmit("Recording cancelled.");
+			}
+			else if (state.pendingStopAction === "submit") {
+				state.pendingStopAction = null;
+				window.setTimeout(stopRecordingAndSubmit, MIN_RECORDING_MS);
+			}
 		}
 		catch (error) {
+			state.pendingStopAction = null;
 			cleanupMediaStream();
 			setPhase("idle", "Microphone is unavailable.");
 			showError(microphoneErrorMessage(error));
@@ -203,18 +242,24 @@
 		if (state.phase !== "recording" || !state.mediaRecorder) {
 			return;
 		}
+		if (state.mediaRecorder.state === "inactive") {
+			return;
+		}
 		state.mediaRecorder.submitAfterStop = true;
 		state.mediaRecorder.stop();
 		stopRecordingTimer();
-		setPhase("uploading", "Sending audio…");
+		setPhase("uploading", "Sending audio...");
 	}
 
 	function stopRecordingWithoutSubmit(message) {
 		if (state.mediaRecorder && state.phase === "recording") {
 			state.mediaRecorder.submitAfterStop = false;
-			state.mediaRecorder.stop();
+			if (state.mediaRecorder.state !== "inactive") {
+				state.mediaRecorder.stop();
+			}
 		}
 		stopRecordingTimer();
+		state.pendingStopAction = null;
 		cleanupMediaStream();
 		setPhase("idle", message);
 	}
@@ -246,7 +291,7 @@
 	}
 
 	async function submitVoice(audioBlob, extension) {
-		const controller = beginRequest("processing", "Mave is processing your voice request…");
+		const controller = beginRequest("processing", "Mave is processing your voice request...");
 		const formData = new FormData();
 		formData.append("audio", audioBlob, `mave-recording.${extension}`);
 		if (state.conversationId) {
@@ -289,7 +334,7 @@
 		state.latestAudioExpiredAt = null;
 		state.latestAudioMimeType = null;
 		updatePlaybackButtons();
-		const controller = beginRequest("processing", "Sending text request…");
+		const controller = beginRequest("processing", "Sending text request...");
 		clearError();
 		setText(els.transcript, message, false);
 		try {
@@ -340,7 +385,7 @@
 			return;
 		}
 		stopPlayback();
-		setPhase("playing", "Loading response audio…");
+		setPhase("playing", "Loading response audio...");
 		try {
 			const audioResponse = await fetch(state.latestAudioUrl, { cache: "no-store" });
 			if (!audioResponse.ok) {
@@ -385,7 +430,7 @@
 
 	async function checkVoiceHealth() {
 		els.health.dataset.status = "checking";
-		els.healthLabel.textContent = "Checking voice…";
+		els.healthLabel.textContent = "Checking voice...";
 		try {
 			const response = await fetch("/api/assistant/voice/health", { cache: "no-store" });
 			const body = await parseResponse(response);
@@ -416,7 +461,7 @@
 		if (health.transcription && !health.transcription.available) unavailable.push("transcription");
 		if (health.ai && !health.ai.available) unavailable.push("AI");
 		if (health.speech && !health.speech.available) unavailable.push("speech");
-		return unavailable.length ? `Voice unavailable — ${unavailable.join(", ")}` : "Voice degraded";
+		return unavailable.length ? `Voice unavailable - ${unavailable.join(", ")}` : "Voice degraded";
 	}
 
 	function beginRequest(phase, message) {
@@ -468,10 +513,10 @@
 	function statusForPhase() {
 		return {
 			idle: "Ready when you are.",
-			requesting_permission: "Requesting microphone permission…",
-			recording: "Listening… release to send.",
-			uploading: "Sending audio…",
-			processing: "Mave is processing…",
+			requesting_permission: "Requesting microphone permission...",
+			recording: "Listening... release to send.",
+			uploading: "Sending audio...",
+			processing: "Mave is processing...",
 			playing: "Playing response.",
 			error: "An error occurred.",
 			disabled: "Microphone recording unavailable."
@@ -517,6 +562,9 @@
 		state.mediaStream = null;
 		state.mediaRecorder = null;
 		state.recordingStartedAt = null;
+		state.isPointerRecording = false;
+		state.isKeyboardRecording = false;
+		state.activePointerId = null;
 	}
 
 	function cleanupAll() {
@@ -535,7 +583,7 @@
 		state.latestAudioMimeType = null;
 		sessionStorage.removeItem(SESSION_KEY);
 		setText(els.transcript, "Your recognized transcript will appear here.", true);
-		setText(els.response, "Mave’s response will appear here.", true);
+		setText(els.response, "Mave's response will appear here.", true);
 		els.metadata.textContent = "";
 		els.textInput.value = "";
 		clearError();
@@ -651,7 +699,7 @@
 		if (body.detectedLanguage) pieces.push(`Language: ${body.detectedLanguage}`);
 		if (body.timings && Number.isFinite(body.timings.totalMs)) pieces.push(`Total: ${body.timings.totalMs} ms`);
 		if (state.latestAudioExpiredAt) pieces.push(`Audio expires: ${new Date(state.latestAudioExpiredAt).toLocaleTimeString()}`);
-		return pieces.join(" • ");
+		return pieces.join(" | ");
 	}
 
 	function readConversationId() {
