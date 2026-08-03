@@ -17,6 +17,7 @@ import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingManager;
@@ -32,7 +33,7 @@ final class ProviderSupport {
 
 	static AiProviderResponse generateWithTimeout(AiProvider provider, ChatModel chatModel, AiProviderRequest request,
 			AssistantProperties properties) {
-		Prompt prompt = toPrompt(request);
+		Prompt prompt = toPrompt(provider, chatModel, request);
 		CompletableFuture<ChatResponse> future = CompletableFuture
 			.supplyAsync(() -> callWithBoundedTools(chatModel, prompt, properties));
 
@@ -108,15 +109,23 @@ final class ProviderSupport {
 		return messages;
 	}
 
-	private static Prompt toPrompt(AiProviderRequest request) {
+	private static Prompt toPrompt(AiProvider provider, ChatModel chatModel, AiProviderRequest request) {
 		List<Message> messages = toSpringMessages(request);
 		if (request.toolCallbacks() == null || request.toolCallbacks().isEmpty()) {
 			return new Prompt(messages);
 		}
-		ToolCallingChatOptions options = ToolCallingChatOptions.builder()
-			.toolCallbacks(request.toolCallbacks())
-			.toolContext(request.toolContext())
-			.build();
+		ChatOptions modelOptions = chatModel.getOptions();
+		ToolCallingChatOptions options = modelOptions instanceof ToolCallingChatOptions toolCallingOptions
+				? toolCallingOptions.mutate()
+					.model(provider.getModelName())
+					.toolCallbacks(request.toolCallbacks())
+					.toolContext(request.toolContext())
+					.build()
+				: ToolCallingChatOptions.builder()
+					.model(provider.getModelName())
+					.toolCallbacks(request.toolCallbacks())
+					.toolContext(request.toolContext())
+					.build();
 		return new Prompt(messages, options);
 	}
 

@@ -4,19 +4,17 @@
 	const MIN_RECORDING_MS = 300;
 	const MAX_RECORDING_MS = 60_000;
 	const SESSION_KEY = "mave.conversationId";
-	const AUDIO_TYPES = [
-		{ mimeType: "audio/webm;codecs=opus", extension: "webm" },
-		{ mimeType: "audio/webm", extension: "webm" },
-		{ mimeType: "audio/ogg;codecs=opus", extension: "ogg" },
-		{ mimeType: "audio/ogg", extension: "ogg" },
-		{ mimeType: "audio/wav", extension: "wav" }
-	];
 
 	const state = {
 		phase: "idle",
 		mediaStream: null,
-		mediaRecorder: null,
-		recordedChunks: [],
+		audioContext: null,
+		audioSource: null,
+		audioProcessor: null,
+		silentGain: null,
+		audioBuffers: [],
+		audioSampleRate: null,
+		submitAfterStop: false,
 		recordingStartedAt: null,
 		recordingTimerId: null,
 		maxRecordingTimerId: null,
@@ -27,7 +25,6 @@
 		latestAudioObjectUrl: null,
 		latestAudioExpiredAt: null,
 		latestAudioMimeType: null,
-		selectedAudioType: null,
 		voiceHealth: null,
 		isPointerRecording: false,
 		isKeyboardRecording: false,
@@ -63,7 +60,6 @@
 
 	function init() {
 		state.currentAudio = els.audio;
-		state.selectedAudioType = selectAudioType();
 		bindEvents();
 		updateUi("Ready when you are.");
 		if (!supportsRecording()) {
@@ -95,14 +91,7 @@
 	}
 
 	function supportsRecording() {
-		return Boolean(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder && state.selectedAudioType);
-	}
-
-	function selectAudioType() {
-		if (!window.MediaRecorder || typeof MediaRecorder.isTypeSupported !== "function") {
-			return null;
-		}
-		return AUDIO_TYPES.find((type) => MediaRecorder.isTypeSupported(type.mimeType)) || null;
+		return Boolean(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
 	}
 
 	async function onPointerDown(event) {
@@ -205,17 +194,8 @@
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 			state.mediaStream = stream;
-			state.recordedChunks = [];
-			const recorder = new MediaRecorder(stream, { mimeType: state.selectedAudioType.mimeType });
-			state.mediaRecorder = recorder;
-			recorder.addEventListener("dataavailable", (event) => {
-				if (event.data && event.data.size > 0) {
-					state.recordedChunks.push(event.data);
-				}
-			});
-			recorder.addEventListener("stop", onRecorderStop, { once: true });
+			startWavCapture(stream);
 			state.recordingStartedAt = Date.now();
-			recorder.start();
 			setPhase("recording", "Listening... release to send.");
 			startRecordingTimer();
 			state.maxRecordingTimerId = window.setTimeout(() => {
@@ -240,24 +220,19 @@
 	}
 
 	function stopRecordingAndSubmit() {
-		if (state.phase !== "recording" || !state.mediaRecorder) {
+		if (state.phase !== "recording" || !state.audioContext) {
 			return;
 		}
-		if (state.mediaRecorder.state === "inactive") {
-			return;
-		}
-		state.mediaRecorder.submitAfterStop = true;
-		state.mediaRecorder.stop();
+		state.submitAfterStop = true;
 		stopRecordingTimer();
 		setPhase("uploading", "Sending audio...");
+		finishWavRecording();
 	}
 
 	function stopRecordingWithoutSubmit(message) {
-		if (state.mediaRecorder && state.phase === "recording") {
-			state.mediaRecorder.submitAfterStop = false;
-			if (state.mediaRecorder.state !== "inactive") {
-				state.mediaRecorder.stop();
-			}
+		if (state.audioContext && state.phase === "recording") {
+			state.submitAfterStop = false;
+			finishWavRecording();
 		}
 		stopRecordingTimer();
 		state.pendingStopAction = null;
@@ -265,30 +240,99 @@
 		setPhase("idle", message);
 	}
 
-	function onRecorderStop(event) {
-		const recorder = event.currentTarget;
-		const shouldSubmit = recorder.submitAfterStop;
+	function finishWavRecording() {
+		const shouldSubmit = state.submitAfterStop;
 		const durationMs = state.recordingStartedAt ? Date.now() - state.recordingStartedAt : 0;
+		const buffers = state.audioBuffers.slice();
+		const sampleRate = state.audioSampleRate || 16000;
 		cleanupMediaStream();
 		stopRecordingTimer();
 		if (!shouldSubmit) {
-			state.recordedChunks = [];
 			return;
 		}
 		if (durationMs < MIN_RECORDING_MS) {
-			state.recordedChunks = [];
 			setPhase("idle", "Hold a little longer before releasing.");
 			showError("Recording was too short. Hold the button for at least 300 ms.");
 			return;
 		}
-		const blob = new Blob(state.recordedChunks, { type: state.selectedAudioType.mimeType });
-		state.recordedChunks = [];
+		const blob = encodeWav(buffers, sampleRate);
 		if (!blob.size) {
 			setPhase("idle", "No audio was captured.");
 			showError("No audio was captured. Check your microphone and try again.");
 			return;
 		}
-		submitVoice(blob, state.selectedAudioType.extension);
+		submitVoice(blob, "wav");
+	}
+
+	function startWavCapture(stream) {
+		const AudioContextType = window.AudioContext || window.webkitAudioContext;
+		const audioContext = new AudioContextType();
+		const source = audioContext.createMediaStreamSource(stream);
+		const processor = audioContext.createScriptProcessor(4096, 1, 1);
+		const silentGain = audioContext.createGain();
+		silentGain.gain.value = 0;
+		state.audioContext = audioContext;
+		state.audioSource = source;
+		state.audioProcessor = processor;
+		state.silentGain = silentGain;
+		state.audioBuffers = [];
+		state.audioSampleRate = audioContext.sampleRate;
+		state.submitAfterStop = false;
+		processor.onaudioprocess = (event) => {
+			if (state.phase !== "recording" && state.phase !== "requesting_permission") {
+				return;
+			}
+			const input = event.inputBuffer.getChannelData(0);
+			state.audioBuffers.push(new Float32Array(input));
+		};
+		source.connect(processor);
+		processor.connect(silentGain);
+		silentGain.connect(audioContext.destination);
+	}
+
+	function encodeWav(buffers, sampleRate) {
+		const samples = mergeAudioBuffers(buffers);
+		const bytesPerSample = 2;
+		const dataSize = samples.length * bytesPerSample;
+		const buffer = new ArrayBuffer(44 + dataSize);
+		const view = new DataView(buffer);
+		writeAscii(view, 0, "RIFF");
+		view.setUint32(4, 36 + dataSize, true);
+		writeAscii(view, 8, "WAVE");
+		writeAscii(view, 12, "fmt ");
+		view.setUint32(16, 16, true);
+		view.setUint16(20, 1, true);
+		view.setUint16(22, 1, true);
+		view.setUint32(24, sampleRate, true);
+		view.setUint32(28, sampleRate * bytesPerSample, true);
+		view.setUint16(32, bytesPerSample, true);
+		view.setUint16(34, 16, true);
+		writeAscii(view, 36, "data");
+		view.setUint32(40, dataSize, true);
+		let offset = 44;
+		for (const sample of samples) {
+			const clamped = Math.max(-1, Math.min(1, sample));
+			view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+			offset += 2;
+		}
+		return new Blob([view], { type: "audio/wav" });
+	}
+
+	function mergeAudioBuffers(buffers) {
+		const length = buffers.reduce((total, buffer) => total + buffer.length, 0);
+		const result = new Float32Array(length);
+		let offset = 0;
+		for (const buffer of buffers) {
+			result.set(buffer, offset);
+			offset += buffer.length;
+		}
+		return result;
+	}
+
+	function writeAscii(view, offset, value) {
+		for (let i = 0; i < value.length; i++) {
+			view.setUint8(offset + i, value.charCodeAt(i));
+		}
 	}
 
 	async function submitVoice(audioBlob, extension) {
@@ -638,11 +682,30 @@
 	}
 
 	function cleanupMediaStream() {
+		if (state.audioProcessor) {
+			state.audioProcessor.disconnect();
+			state.audioProcessor.onaudioprocess = null;
+		}
+		if (state.audioSource) {
+			state.audioSource.disconnect();
+		}
+		if (state.silentGain) {
+			state.silentGain.disconnect();
+		}
+		if (state.audioContext) {
+			state.audioContext.close().catch(() => {});
+		}
 		if (state.mediaStream) {
 			state.mediaStream.getTracks().forEach((track) => track.stop());
 		}
 		state.mediaStream = null;
-		state.mediaRecorder = null;
+		state.audioContext = null;
+		state.audioSource = null;
+		state.audioProcessor = null;
+		state.silentGain = null;
+		state.audioBuffers = [];
+		state.audioSampleRate = null;
+		state.submitAfterStop = false;
 		state.recordingStartedAt = null;
 		state.isPointerRecording = false;
 		state.isKeyboardRecording = false;

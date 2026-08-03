@@ -72,7 +72,7 @@ class StaticInterfaceControllerTest {
 		assertThat(response.statusCode()).isEqualTo(200);
 		assertThat(response.headers().firstValue("content-type")).hasValueSatisfying(value -> assertThat(value)
 			.contains("javascript"));
-		assertThat(response.body()).contains("navigator.mediaDevices.getUserMedia", "MediaRecorder.isTypeSupported")
+		assertThat(response.body()).contains("navigator.mediaDevices.getUserMedia", "AudioContext", "encodeWav")
 			.doesNotContain("ANTHROPIC_API_KEY");
 	}
 

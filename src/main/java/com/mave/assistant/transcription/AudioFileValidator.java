@@ -38,8 +38,9 @@ public class AudioFileValidator {
 		}
 
 		String contentType = audioFile.getContentType();
-		if (StringUtils.hasText(contentType)
-				&& !allowed(this.properties.getTranscription().getAllowedMimeTypes(), contentType)) {
+		String normalizedContentType = normalizeMimeType(contentType);
+		if (StringUtils.hasText(normalizedContentType)
+				&& !allowed(this.properties.getTranscription().getAllowedMimeTypes(), normalizedContentType)) {
 			throw new UnsupportedAudioFormatException("Unsupported audio MIME type.");
 		}
 
@@ -56,7 +57,7 @@ public class AudioFileValidator {
 		}
 
 		return new ValidatedAudioFile("upload." + extension, extension,
-				StringUtils.hasText(contentType) ? contentType : "application/octet-stream", content);
+				StringUtils.hasText(normalizedContentType) ? normalizedContentType : "application/octet-stream", content);
 	}
 
 	public String normalizeLanguage(String requestedLanguage) {
@@ -80,6 +81,18 @@ public class AudioFileValidator {
 			}
 		}
 		return false;
+	}
+
+	private String normalizeMimeType(String contentType) {
+		if (!StringUtils.hasText(contentType)) {
+			return contentType;
+		}
+		String normalized = contentType.trim().toLowerCase(Locale.ROOT);
+		int parameterStart = normalized.indexOf(';');
+		if (parameterStart >= 0) {
+			normalized = normalized.substring(0, parameterStart).trim();
+		}
+		return normalized;
 	}
 
 	private String extension(String originalFilename) {
