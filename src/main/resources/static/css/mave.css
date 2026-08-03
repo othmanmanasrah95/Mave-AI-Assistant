@@ -262,6 +262,33 @@ label {
 	font-size: 0.9rem;
 }
 
+.pending-action {
+	margin-top: 1rem;
+	padding: 1rem;
+	border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+	border-radius: 1rem;
+	background: color-mix(in srgb, var(--panel-strong) 88%, var(--warn));
+}
+
+.pending-action h3,
+.pending-action p {
+	margin: 0;
+}
+
+.pending-action h3 {
+	font-size: 0.95rem;
+}
+
+.pending-action p {
+	margin-top: 0.45rem;
+}
+
+.pending-action__meta,
+.pending-action__status {
+	color: var(--muted);
+	font-size: 0.9rem;
+}
+
 .actions,
 .footer-actions {
 	display: flex;

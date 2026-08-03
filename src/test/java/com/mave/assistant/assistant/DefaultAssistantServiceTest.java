@@ -16,7 +16,10 @@ import com.mave.assistant.provider.AiProvider;
 import com.mave.assistant.provider.AiProviderRequest;
 import com.mave.assistant.provider.AiProviderResponse;
 import com.mave.assistant.provider.AiProviderRouter;
+import com.mave.assistant.tool.pending.PendingActionStore;
+import com.mave.assistant.tool.spring.AssistantToolCallbackFactory;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -30,6 +33,10 @@ class DefaultAssistantServiceTest {
 	private final AiProvider provider = Mockito.mock(AiProvider.class);
 
 	private final AiProviderRouter router = Mockito.mock(AiProviderRouter.class);
+
+	private final AssistantToolCallbackFactory toolCallbackFactory = Mockito.mock(AssistantToolCallbackFactory.class);
+
+	private final PendingActionStore pendingActionStore = Mockito.mock(PendingActionStore.class);
 
 	@Test
 	void generatesNewConversationIdWhenAbsent() {
@@ -108,7 +115,10 @@ class DefaultAssistantServiceTest {
 	}
 
 	private AssistantService service() {
-		return new DefaultAssistantService(this.properties, this.conversationStore, this.router);
+		when(this.toolCallbackFactory.enabledToolCallbacks()).thenReturn(List.of());
+		when(this.pendingActionStore.findLatestPendingForRequest(any())).thenReturn(Optional.empty());
+		return new DefaultAssistantService(this.properties, this.conversationStore, this.router, this.toolCallbackFactory,
+				this.pendingActionStore);
 	}
 
 	private void stubProvider() {

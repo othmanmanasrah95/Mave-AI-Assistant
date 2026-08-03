@@ -1,15 +1,17 @@
 package com.mave.assistant.config;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.util.unit.DataSize;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
@@ -39,6 +41,9 @@ public class AssistantProperties {
 
 	@Valid
 	private Speech speech = new Speech();
+
+	@Valid
+	private Tools tools = new Tools();
 
 	public String getName() {
 		return this.name;
@@ -86,6 +91,14 @@ public class AssistantProperties {
 
 	public void setSpeech(Speech speech) {
 		this.speech = speech;
+	}
+
+	public Tools getTools() {
+		return this.tools;
+	}
+
+	public void setTools(Tools tools) {
+		this.tools = tools;
 	}
 
 	public static class Ai {
@@ -442,6 +455,237 @@ public class AssistantProperties {
 
 		public void setAllowedVoices(List<String> allowedVoices) {
 			this.allowedVoices = allowedVoices;
+		}
+
+	}
+
+	public static class Tools {
+
+		private boolean enabled = true;
+
+		@Min(1000)
+		private int maxToolResultCharacters = 10000;
+
+		@Min(1)
+		private int maxReadOnlyToolCallsPerRequest = 3;
+
+		@Min(1)
+		private int maxActionProposalsPerRequest = 1;
+
+		@NotBlank
+		private String defaultTimeZone = "Asia/Amman";
+
+		@Valid
+		private Confirmation confirmation = new Confirmation();
+
+		@Valid
+		private Audit audit = new Audit();
+
+		@Valid
+		private SystemTools system = new SystemTools();
+
+		@Valid
+		private Applications applications = new Applications();
+
+		public boolean isEnabled() {
+			return this.enabled;
+		}
+
+		public void setEnabled(boolean enabled) {
+			this.enabled = enabled;
+		}
+
+		public int getMaxToolResultCharacters() {
+			return this.maxToolResultCharacters;
+		}
+
+		public void setMaxToolResultCharacters(int maxToolResultCharacters) {
+			this.maxToolResultCharacters = maxToolResultCharacters;
+		}
+
+		public int getMaxReadOnlyToolCallsPerRequest() {
+			return this.maxReadOnlyToolCallsPerRequest;
+		}
+
+		public void setMaxReadOnlyToolCallsPerRequest(int maxReadOnlyToolCallsPerRequest) {
+			this.maxReadOnlyToolCallsPerRequest = maxReadOnlyToolCallsPerRequest;
+		}
+
+		public int getMaxActionProposalsPerRequest() {
+			return this.maxActionProposalsPerRequest;
+		}
+
+		public void setMaxActionProposalsPerRequest(int maxActionProposalsPerRequest) {
+			this.maxActionProposalsPerRequest = maxActionProposalsPerRequest;
+		}
+
+		public String getDefaultTimeZone() {
+			return this.defaultTimeZone;
+		}
+
+		public void setDefaultTimeZone(String defaultTimeZone) {
+			this.defaultTimeZone = defaultTimeZone;
+		}
+
+		public Confirmation getConfirmation() {
+			return this.confirmation;
+		}
+
+		public void setConfirmation(Confirmation confirmation) {
+			this.confirmation = confirmation;
+		}
+
+		public Audit getAudit() {
+			return this.audit;
+		}
+
+		public void setAudit(Audit audit) {
+			this.audit = audit;
+		}
+
+		public SystemTools getSystem() {
+			return this.system;
+		}
+
+		public void setSystem(SystemTools system) {
+			this.system = system;
+		}
+
+		public Applications getApplications() {
+			return this.applications;
+		}
+
+		public void setApplications(Applications applications) {
+			this.applications = applications;
+		}
+
+	}
+
+	public static class Confirmation {
+
+		@NotNull
+		private Duration pendingActionTtl = Duration.ofMinutes(2);
+
+		@NotNull
+		private Duration cleanupInterval = Duration.ofSeconds(30);
+
+		@Min(1)
+		private int maxPendingActions = 50;
+
+		public Duration getPendingActionTtl() {
+			return this.pendingActionTtl;
+		}
+
+		public void setPendingActionTtl(Duration pendingActionTtl) {
+			this.pendingActionTtl = pendingActionTtl;
+		}
+
+		public Duration getCleanupInterval() {
+			return this.cleanupInterval;
+		}
+
+		public void setCleanupInterval(Duration cleanupInterval) {
+			this.cleanupInterval = cleanupInterval;
+		}
+
+		public int getMaxPendingActions() {
+			return this.maxPendingActions;
+		}
+
+		public void setMaxPendingActions(int maxPendingActions) {
+			this.maxPendingActions = maxPendingActions;
+		}
+
+	}
+
+	public static class Audit {
+
+		@Min(1)
+		private int maxEvents = 500;
+
+		public int getMaxEvents() {
+			return this.maxEvents;
+		}
+
+		public void setMaxEvents(int maxEvents) {
+			this.maxEvents = maxEvents;
+		}
+
+	}
+
+	public static class SystemTools {
+
+		private boolean summaryEnabled = true;
+
+		public boolean isSummaryEnabled() {
+			return this.summaryEnabled;
+		}
+
+		public void setSummaryEnabled(boolean summaryEnabled) {
+			this.summaryEnabled = summaryEnabled;
+		}
+
+	}
+
+	public static class Applications {
+
+		private boolean enabled = true;
+
+		private Map<String, @Valid AllowedApplication> allowed = new LinkedHashMap<>();
+
+		public Applications() {
+			this.allowed.put("calculator", new AllowedApplication("Calculator", new ArrayList<>(List.of("calc.exe"))));
+			this.allowed.put("notepad", new AllowedApplication("Notepad", new ArrayList<>(List.of("notepad.exe"))));
+		}
+
+		public boolean isEnabled() {
+			return this.enabled;
+		}
+
+		public void setEnabled(boolean enabled) {
+			this.enabled = enabled;
+		}
+
+		public Map<String, AllowedApplication> getAllowed() {
+			return this.allowed;
+		}
+
+		public void setAllowed(Map<String, AllowedApplication> allowed) {
+			this.allowed = allowed;
+		}
+
+	}
+
+	public static class AllowedApplication {
+
+		@NotBlank
+		private String displayName;
+
+		@NotEmpty
+		private List<@NotBlank String> command = new ArrayList<>();
+
+		public AllowedApplication() {
+		}
+
+		public AllowedApplication(String displayName, List<String> command) {
+			this.displayName = displayName;
+			this.command = command;
+		}
+
+		public String getDisplayName() {
+			return this.displayName;
+		}
+
+		public void setDisplayName(String displayName) {
+			this.displayName = displayName;
+		}
+
+		public List<String> getCommand() {
+			return this.command;
+		}
+
+		public void setCommand(List<String> command) {
+			this.command = command;
 		}
 
 	}

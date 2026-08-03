@@ -47,6 +47,7 @@
 		transcript: document.getElementById("transcript-text"),
 		response: document.getElementById("response-text"),
 		metadata: document.getElementById("metadata-text"),
+		pendingActionPanel: document.getElementById("pending-action-panel"),
 		replayButton: document.getElementById("replay-button"),
 		stopButton: document.getElementById("stop-button"),
 		audio: document.getElementById("response-audio"),
@@ -356,6 +357,7 @@
 			writeConversationId();
 			setText(els.response, body.response || "Mave returned an empty response.", false);
 			els.metadata.textContent = metadataText(body);
+			renderPendingAction(body.pendingAction);
 			els.textInput.value = "";
 			setPhase("idle", "Text response received.");
 		}
@@ -376,7 +378,87 @@
 		setText(els.transcript, body.transcript || "No speech was recognized.", !body.transcript);
 		setText(els.response, body.response || "Mave returned an empty response.", !body.response);
 		els.metadata.textContent = metadataText(body);
+		renderPendingAction(body.pendingAction);
 		updatePlaybackButtons();
+	}
+
+	function renderPendingAction(pendingAction) {
+		els.pendingActionPanel.replaceChildren();
+		els.pendingActionPanel.hidden = true;
+		if (!pendingAction || !pendingAction.id) {
+			return;
+		}
+		const title = document.createElement("h3");
+		title.textContent = "Mave wants to perform an action";
+		const summary = document.createElement("p");
+		summary.textContent = pendingAction.summary || "An action is waiting for confirmation.";
+		const expires = document.createElement("p");
+		expires.className = "pending-action__meta";
+		expires.textContent = pendingAction.expiresAt
+			? `Expires: ${new Date(pendingAction.expiresAt).toLocaleTimeString()}`
+			: "This action expires soon.";
+		const status = document.createElement("p");
+		status.className = "pending-action__status";
+		status.textContent = "Awaiting confirmation.";
+		const actions = document.createElement("div");
+		actions.className = "actions";
+		const confirm = document.createElement("button");
+		confirm.type = "button";
+		confirm.textContent = "Confirm";
+		const cancel = document.createElement("button");
+		cancel.type = "button";
+		cancel.className = "secondary";
+		cancel.textContent = "Cancel";
+		confirm.addEventListener("click", () => confirmPendingAction(pendingAction.id, confirm, cancel, status));
+		cancel.addEventListener("click", () => rejectPendingAction(pendingAction.id, confirm, cancel, status));
+		actions.append(confirm, cancel);
+		els.pendingActionPanel.append(title, summary, expires, status, actions);
+		els.pendingActionPanel.hidden = false;
+	}
+
+	async function confirmPendingAction(actionId, confirmButton, cancelButton, status) {
+		confirmButton.disabled = true;
+		cancelButton.disabled = true;
+		status.textContent = "Confirming and executing...";
+		stopPlayback();
+		try {
+			const response = await fetch(`/api/assistant/actions/${encodeURIComponent(actionId)}/confirm`, {
+				method: "POST"
+			});
+			const body = await parseResponse(response);
+			if (!response.ok) {
+				throw apiError(body, response.status);
+			}
+			status.textContent = body.message || `Action ${body.status || "completed"}.`;
+			setPhase("idle", body.status === "EXECUTED" ? "Action executed." : "Action finished.");
+		}
+		catch (error) {
+			status.textContent = error.message || "Action failed.";
+			showError(error.message || "Action confirmation failed.");
+			setPhase("idle", "Action confirmation failed.");
+		}
+	}
+
+	async function rejectPendingAction(actionId, confirmButton, cancelButton, status) {
+		confirmButton.disabled = true;
+		cancelButton.disabled = true;
+		status.textContent = "Cancelling...";
+		try {
+			const response = await fetch(`/api/assistant/actions/${encodeURIComponent(actionId)}/reject`, {
+				method: "POST"
+			});
+			const body = await parseResponse(response);
+			if (!response.ok) {
+				throw apiError(body, response.status);
+			}
+			status.textContent = body.message || "The action was cancelled.";
+			setPhase("idle", "Action cancelled.");
+		}
+		catch (error) {
+			status.textContent = error.message || "Cancellation failed.";
+			showError(error.message || "Action cancellation failed.");
+			setPhase("idle", "Action cancellation failed.");
+		}
 	}
 
 	async function playResponse() {
@@ -584,6 +666,7 @@
 		sessionStorage.removeItem(SESSION_KEY);
 		setText(els.transcript, "Your recognized transcript will appear here.", true);
 		setText(els.response, "Mave's response will appear here.", true);
+		renderPendingAction(null);
 		els.metadata.textContent = "";
 		els.textInput.value = "";
 		clearError();

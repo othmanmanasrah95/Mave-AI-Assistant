@@ -31,6 +31,31 @@ assistant:
     request-timeout: 60s
   conversation:
     max-history-messages: 20
+  tools:
+    enabled: ${MAVE_TOOLS_ENABLED:true}
+    max-tool-result-characters: ${MAVE_MAX_TOOL_RESULT_CHARACTERS:10000}
+    max-read-only-tool-calls-per-request: ${MAVE_MAX_READ_ONLY_TOOL_CALLS_PER_REQUEST:3}
+    max-action-proposals-per-request: ${MAVE_MAX_ACTION_PROPOSALS_PER_REQUEST:1}
+    default-time-zone: ${MAVE_DEFAULT_TIME_ZONE:Asia/Amman}
+    confirmation:
+      pending-action-ttl: ${MAVE_PENDING_ACTION_TTL:2m}
+      cleanup-interval: ${MAVE_PENDING_ACTION_CLEANUP_INTERVAL:30s}
+      max-pending-actions: ${MAVE_MAX_PENDING_ACTIONS:50}
+    audit:
+      max-events: ${MAVE_TOOL_AUDIT_MAX_EVENTS:500}
+    system:
+      summary-enabled: ${MAVE_SYSTEM_SUMMARY_TOOL_ENABLED:true}
+    applications:
+      enabled: ${MAVE_APPLICATION_TOOLS_ENABLED:true}
+      allowed:
+        calculator:
+          display-name: Calculator
+          command:
+            - calc.exe
+        notepad:
+          display-name: Notepad
+          command:
+            - notepad.exe
   transcription:
     provider: whisper-cpp
     max-file-size: ${WHISPER_MAX_FILE_SIZE:25MB}
