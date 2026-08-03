@@ -1331,26 +1331,21 @@ Voice recording requires:
 
 - a secure browser context (`localhost` is acceptable);
 - `navigator.mediaDevices.getUserMedia`;
-- `MediaRecorder`;
-- at least one Mave-supported recording MIME type.
+- the Web Audio API through `AudioContext` or `webkitAudioContext`.
 
-The UI checks `MediaRecorder.isTypeSupported(...)` at runtime. Preferred upload formats are:
+The UI records microphone PCM samples in the browser and encodes a valid WAV file before upload:
 
 ```text
-audio/webm;codecs=opus -> mave-recording.webm
-audio/webm             -> mave-recording.webm
-audio/ogg;codecs=opus  -> mave-recording.ogg
-audio/ogg              -> mave-recording.ogg
-audio/wav              -> mave-recording.wav
+audio/wav -> mave-recording.wav
 ```
 
-The Phase 2A transcription validator accepts `webm`, `ogg`, and `wav` when the file signature and MIME type match. The UI does not upload WebM bytes with a `.wav` filename.
+The generated upload contains a real `RIFF`/`WAVE` header and 16-bit PCM audio. This avoids browser `MediaRecorder` WebM/Ogg compatibility problems with the local whisper.cpp service.
 
 Expected browser behavior:
 
-- Current Chrome and Edge on Windows are expected to use WebM/Opus.
-- Firefox is expected to use WebM or Ogg when supported.
-- Safari support is limited because `MediaRecorder` audio MIME support varies; use the text fallback when recording is unavailable.
+- Current Chrome and Edge on Windows are expected to support the Web Audio recording path.
+- Firefox is expected to support the Web Audio recording path.
+- Safari support is limited by Web Audio and microphone-capture behavior; use the text fallback when recording is unavailable.
 
 Only browsers actually tested during a release should be checked in the pull-request checklist.
 
@@ -1537,8 +1532,8 @@ Record which browsers were actually tested. At minimum, test Chrome or Edge on W
 - `Microphone permission was denied`: allow microphone access in browser site settings.
 - `No microphone was detected`: connect or enable a microphone and retry.
 - `Microphone capture requires localhost or HTTPS`: use `http://localhost:5002/` locally or HTTPS outside local development.
-- `This browser does not support microphone recording`: use the text fallback or a browser with `MediaRecorder`.
-- `Unsupported audio MIME type`: the browser selected a format the backend does not accept; try Chrome or Edge.
+- `This browser does not support microphone recording`: use the text fallback or a browser with Web Audio microphone support.
+- `Unsupported audio MIME type`: hard-refresh the page to load the latest UI; Phase 3 now uploads `audio/wav`.
 - `Browser autoplay was blocked`: press Replay response.
 - `Generated audio is missing or expired`: submit a new request.
 

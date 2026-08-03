@@ -73,8 +73,9 @@ class StaticInterfaceControllerTest {
 		assertThat(response.headers().firstValue("content-type")).hasValueSatisfying(value -> assertThat(value)
 			.contains("javascript"));
 		assertThat(response.body())
-			.contains("navigator.mediaDevices.getUserMedia", "MediaRecorder.isTypeSupported",
-					"recorderMimeType: \"audio/webm;codecs=opus\"", "uploadMimeType: \"audio/webm\"")
+			.contains("navigator.mediaDevices.getUserMedia", "AudioContext", "WAV_MIME_TYPE = \"audio/wav\"",
+					"writeAscii(view, 0, \"RIFF\")", "mave-recording.${extension}")
+			.doesNotContain("MediaRecorder", "audio/webm;codecs=opus")
 			.doesNotContain("ANTHROPIC_API_KEY");
 	}
 
