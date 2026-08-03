@@ -70,6 +70,15 @@ class AudioFileValidatorTest {
 	}
 
 	@Test
+	void mimeTypeParametersAreAcceptedWhenBaseTypeIsAllowed() {
+		ValidatedAudioFile result = this.validator.validate(new MockMultipartFile("audio", "sample.webm",
+				"audio/webm;codecs=opus", webm()));
+
+		assertThat(result.extension()).isEqualTo("webm");
+		assertThat(result.contentType()).isEqualTo("audio/webm");
+	}
+
+	@Test
 	void invalidLanguageIsRejected() {
 		assertThatThrownBy(() -> this.validator.normalizeLanguage("fr")).isInstanceOf(InvalidAudioFileException.class);
 	}
@@ -91,6 +100,10 @@ class AudioFileValidatorTest {
 
 	private byte[] wav() {
 		return new byte[] { 'R', 'I', 'F', 'F', 36, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ' };
+	}
+
+	private byte[] webm() {
+		return new byte[] { 0x1A, 0x45, (byte) 0xDF, (byte) 0xA3, 0x00 };
 	}
 
 }
