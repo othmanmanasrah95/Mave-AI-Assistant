@@ -60,7 +60,7 @@ class StaticInterfaceControllerTest {
 		assertThat(response.statusCode()).isEqualTo(200);
 		assertThat(response.headers().firstValue("content-type")).hasValueSatisfying(value -> assertThat(value)
 			.contains("text/html"));
-		assertThat(response.body()).contains("Mave", "Push-to-talk", "/js/mave.js");
+		assertThat(response.body()).contains("Mave", "Push-to-talk", "/js/mave.js", "/favicon.svg");
 		assertThat(response.headers().firstValue("x-content-type-options")).contains("nosniff");
 		assertThat(response.headers().firstValue("permissions-policy")).contains("microphone=(self)");
 	}
@@ -74,6 +74,16 @@ class StaticInterfaceControllerTest {
 			.contains("javascript"));
 		assertThat(response.body()).contains("navigator.mediaDevices.getUserMedia", "AudioContext", "encodeWav")
 			.doesNotContain("ANTHROPIC_API_KEY");
+	}
+
+	@Test
+	void faviconResourceIsAvailable() throws Exception {
+		HttpResponse<String> response = get("/favicon.svg");
+
+		assertThat(response.statusCode()).isEqualTo(200);
+		assertThat(response.headers().firstValue("content-type")).hasValueSatisfying(value -> assertThat(value)
+			.contains("image/svg"));
+		assertThat(response.body()).contains("<svg", "<path");
 	}
 
 	@Test

@@ -698,6 +698,18 @@
 		if (state.mediaStream) {
 			state.mediaStream.getTracks().forEach((track) => track.stop());
 		}
+		if (state.audioProcessor) {
+			state.audioProcessor.disconnect();
+			state.audioProcessor.onaudioprocess = null;
+		}
+		if (state.audioSource) {
+			state.audioSource.disconnect();
+		}
+		if (state.audioContext && state.audioContext.state !== "closed") {
+			state.audioContext.close().catch(() => {
+				// Closing the audio context is best-effort cleanup.
+			});
+		}
 		state.mediaStream = null;
 		state.audioContext = null;
 		state.audioSource = null;
@@ -846,6 +858,51 @@
 		if (body.timings && Number.isFinite(body.timings.totalMs)) pieces.push(`Total: ${body.timings.totalMs} ms`);
 		if (state.latestAudioExpiredAt) pieces.push(`Audio expires: ${new Date(state.latestAudioExpiredAt).toLocaleTimeString()}`);
 		return pieces.join(" | ");
+	}
+
+	function encodeWav(sampleChunks, sampleRate) {
+		const samples = flattenSamples(sampleChunks);
+		const bytesPerSample = 2;
+		const dataSize = samples.length * bytesPerSample;
+		const buffer = new ArrayBuffer(44 + dataSize);
+		const view = new DataView(buffer);
+		writeAscii(view, 0, "RIFF");
+		view.setUint32(4, 36 + dataSize, true);
+		writeAscii(view, 8, "WAVE");
+		writeAscii(view, 12, "fmt ");
+		view.setUint32(16, 16, true);
+		view.setUint16(20, 1, true);
+		view.setUint16(22, 1, true);
+		view.setUint32(24, sampleRate, true);
+		view.setUint32(28, sampleRate * bytesPerSample, true);
+		view.setUint16(32, bytesPerSample, true);
+		view.setUint16(34, 16, true);
+		writeAscii(view, 36, "data");
+		view.setUint32(40, dataSize, true);
+		let offset = 44;
+		for (const sample of samples) {
+			const clamped = Math.max(-1, Math.min(1, sample));
+			view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF, true);
+			offset += bytesPerSample;
+		}
+		return new Blob([view], { type: WAV_MIME_TYPE });
+	}
+
+	function flattenSamples(sampleChunks) {
+		const length = sampleChunks.reduce((total, chunk) => total + chunk.length, 0);
+		const samples = new Float32Array(length);
+		let offset = 0;
+		for (const chunk of sampleChunks) {
+			samples.set(chunk, offset);
+			offset += chunk.length;
+		}
+		return samples;
+	}
+
+	function writeAscii(view, offset, value) {
+		for (let index = 0; index < value.length; index++) {
+			view.setUint8(offset + index, value.charCodeAt(index));
+		}
 	}
 
 	function readConversationId() {
