@@ -5,11 +5,11 @@
 	const MAX_RECORDING_MS = 60_000;
 	const SESSION_KEY = "mave.conversationId";
 	const AUDIO_TYPES = [
-		{ mimeType: "audio/webm;codecs=opus", extension: "webm" },
-		{ mimeType: "audio/webm", extension: "webm" },
-		{ mimeType: "audio/ogg;codecs=opus", extension: "ogg" },
-		{ mimeType: "audio/ogg", extension: "ogg" },
-		{ mimeType: "audio/wav", extension: "wav" }
+		{ recorderMimeType: "audio/webm;codecs=opus", uploadMimeType: "audio/webm", extension: "webm" },
+		{ recorderMimeType: "audio/webm", uploadMimeType: "audio/webm", extension: "webm" },
+		{ recorderMimeType: "audio/ogg;codecs=opus", uploadMimeType: "audio/ogg", extension: "ogg" },
+		{ recorderMimeType: "audio/ogg", uploadMimeType: "audio/ogg", extension: "ogg" },
+		{ recorderMimeType: "audio/wav", uploadMimeType: "audio/wav", extension: "wav" }
 	];
 
 	const state = {
@@ -101,7 +101,7 @@
 		if (!window.MediaRecorder || typeof MediaRecorder.isTypeSupported !== "function") {
 			return null;
 		}
-		return AUDIO_TYPES.find((type) => MediaRecorder.isTypeSupported(type.mimeType)) || null;
+		return AUDIO_TYPES.find((type) => MediaRecorder.isTypeSupported(type.recorderMimeType)) || null;
 	}
 
 	async function onPointerDown(event) {
@@ -205,7 +205,7 @@
 			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 			state.mediaStream = stream;
 			state.recordedChunks = [];
-			const recorder = new MediaRecorder(stream, { mimeType: state.selectedAudioType.mimeType });
+			const recorder = new MediaRecorder(stream, { mimeType: state.selectedAudioType.recorderMimeType });
 			state.mediaRecorder = recorder;
 			recorder.addEventListener("dataavailable", (event) => {
 				if (event.data && event.data.size > 0) {
@@ -280,7 +280,7 @@
 			showError("Recording was too short. Hold the button for at least 300 ms.");
 			return;
 		}
-		const blob = new Blob(state.recordedChunks, { type: state.selectedAudioType.mimeType });
+		const blob = new Blob(state.recordedChunks, { type: state.selectedAudioType.uploadMimeType });
 		state.recordedChunks = [];
 		if (!blob.size) {
 			setPhase("idle", "No audio was captured.");
